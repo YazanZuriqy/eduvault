@@ -2,9 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import ImageUploader from "@/components/ImageUploader";
-import GraphGenerator from "@/components/GraphGenerator";
+import MathVisualStudio from "@/components/MathVisualStudio";
 import MathText from "@/components/MathText";
-import { IconImage, IconSigma } from "@/components/Icons";
+import { IconImage, IconSigma, IconTrendingUp } from "@/components/Icons";
 import { requestGoogleDriveToken, uploadDriveImage } from "@/utils/googleDrive";
 import { normalizeDriveImageUrl } from "@/utils/media";
 import type { MathfieldElement } from "mathlive";
@@ -148,6 +148,7 @@ interface MathInlineFieldProps {
 // يظهر فورًا ملاصقًا لنفس الصندوق الذي يعمل عليه المعلّم (سؤال أو خيار)، بلا تنقّل بين تبويبات منفصلة.
 const MathInlineField = ({ label, value, onChange, media, onAddMedia, onRemoveMedia, placeholder, driveFolderId }: MathInlineFieldProps) => {
   const [isMathOpen, setIsMathOpen] = useState(false);
+  const [isStudioOpen, setIsStudioOpen] = useState(false);
   const [isMediaOpen, setIsMediaOpen] = useState(false);
   const [activeGroup, setActiveGroup] = useState(MATH_TOOL_GROUPS[0].label);
   const [driveId, setDriveId] = useState("");
@@ -277,28 +278,43 @@ const MathInlineField = ({ label, value, onChange, media, onAddMedia, onRemoveMe
         <div className="math-inline-actions">
           <button
             type="button"
-            className={isMathOpen ? "math-inline-icon active" : "math-inline-icon"}
-            title="لوحة الرموز الرياضية"
-            aria-label="لوحة الرموز الرياضية"
+            className={isMathOpen ? "math-inline-pill active" : "math-inline-pill"}
+            title="لوحة المعادلات والرموز الرياضية"
             onClick={() => {
               insertionIndexRef.current = inputRef.current?.selectionStart ?? value.length;
               setIsMediaOpen(false);
+              setIsStudioOpen(false);
               setIsMathOpen((previous) => !previous);
             }}
           >
-            <IconSigma size={18} />
+            <IconSigma size={15} />
+            <span>معادلة</span>
           </button>
           <button
             type="button"
-            className={isMediaOpen ? "math-inline-icon active" : "math-inline-icon"}
-            title="إدراج صورة أو رسم بياني"
-            aria-label="إدراج صورة أو رسم بياني"
+            className={isStudioOpen ? "math-inline-pill active" : "math-inline-pill"}
+            title="استوديو الرسوم البيانية والتكامل والأشكال 2D و3D"
             onClick={() => {
               setIsMathOpen(false);
+              setIsMediaOpen(false);
+              setIsStudioOpen((previous) => !previous);
+            }}
+          >
+            <IconTrendingUp size={15} />
+            <span>رسوم وهندسة</span>
+          </button>
+          <button
+            type="button"
+            className={isMediaOpen ? "math-inline-pill active" : "math-inline-pill"}
+            title="إدراج صورة من جهازك أو Google Drive"
+            onClick={() => {
+              setIsMathOpen(false);
+              setIsStudioOpen(false);
               setIsMediaOpen((previous) => !previous);
             }}
           >
-            <IconImage size={18} />
+            <IconImage size={15} />
+            <span>صورة</span>
           </button>
         </div>
       </div>
@@ -350,6 +366,16 @@ const MathInlineField = ({ label, value, onChange, media, onAddMedia, onRemoveMe
         </div>
       )}
 
+      {isStudioOpen && (
+        <div className="media-drawer">
+          <MathVisualStudio
+            onInsert={(url) => void handleMediaFromUploader(url, "graph")}
+            insertButtonLabel="إدراج الشكل في هذا الحقل"
+          />
+          {isUploading && <p className="quiz-hint">جارٍ الرفع إلى Drive...</p>}
+        </div>
+      )}
+
       {isMediaOpen && (
         <div className="media-drawer">
           <div className="drive-quick-link">
@@ -357,10 +383,9 @@ const MathInlineField = ({ label, value, onChange, media, onAddMedia, onRemoveMe
               <span>معرّف ملف Google Drive أو رابط مباشر</span>
               <input value={driveId} onChange={(event) => setDriveId(event.target.value)} dir="ltr" placeholder="Drive File ID أو رابط" />
             </label>
-            <button type="button" className="logout-button" onClick={handleInsertDriveLink}>إدراج</button>
+            <button type="button" className="btn-secondary btn-sm" onClick={handleInsertDriveLink}>إدراج</button>
           </div>
           <ImageUploader onUploaded={(url) => void handleMediaFromUploader(url, "image")} />
-          <GraphGenerator onInsert={(url) => void handleMediaFromUploader(url, "graph")} />
           {isUploading && <p className="quiz-hint">جارٍ الرفع إلى Drive...</p>}
         </div>
       )}

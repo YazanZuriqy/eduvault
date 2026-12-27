@@ -2906,6 +2906,150 @@ textarea:focus-visible {
   color: var(--lime);
 }
 
+.math-inline-pill {
+  align-items: center;
+  background: var(--surface);
+  border: 1.5px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--ink);
+  cursor: pointer;
+  display: inline-flex;
+  font-size: 0.8rem;
+  font-weight: 700;
+  gap: 5px;
+  height: 40px;
+  padding: 0 11px;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+  white-space: nowrap;
+}
+
+.math-inline-pill:hover {
+  border-color: var(--emerald);
+  background: #eaf5f3;
+}
+
+.math-inline-pill.active {
+  background: var(--forest);
+  border-color: var(--forest);
+  color: var(--lime);
+}
+
+/* Comprehensive Math Visual Studio */
+.studio-launcher-banner {
+  background: linear-gradient(135deg, #f3f9f7 0%, #ffffff 100%);
+  border: 1.5px solid var(--emerald);
+  border-radius: var(--radius-lg);
+  padding: 18px 20px;
+}
+
+.studio-launcher-top {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  justify-content: space-between;
+}
+
+.studio-launcher-top h3 {
+  color: var(--ink);
+  font-size: 1.05rem;
+  font-weight: 800;
+  margin: 0 0 4px;
+}
+
+.math-studio {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 16px;
+}
+
+.math-studio-tabs {
+  background: var(--paper);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 5px;
+}
+
+.math-studio-tab {
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 0.84rem;
+  font-weight: 700;
+  padding: 8px 13px;
+  transition: background-color 150ms ease, color 150ms ease;
+  white-space: nowrap;
+}
+
+.math-studio-tab:hover {
+  background: var(--surface-subtle);
+  color: var(--ink);
+}
+
+.math-studio-tab.active {
+  background: var(--forest);
+  color: var(--lime);
+}
+
+.math-studio-layout {
+  align-items: start;
+  display: grid;
+  gap: 18px;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+}
+
+.math-studio-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.math-studio-preview-col {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  position: sticky;
+  top: 76px;
+}
+
+.math-studio-canvas-frame {
+  background: #ffffff;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  display: flex;
+  justify-content: center;
+  overflow: hidden;
+  padding: 8px;
+}
+
+.studio-presets-row {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+@media (max-width: 960px) {
+  .math-studio-layout {
+    grid-template-columns: 1fr;
+  }
+  .math-studio-preview-col {
+    position: static;
+  }
+  .math-inline-row {
+    flex-wrap: wrap;
+  }
+}
+
 .option-preview {
   background: var(--surface);
   border: 1px solid var(--border);

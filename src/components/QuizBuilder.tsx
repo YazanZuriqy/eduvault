@@ -16,8 +16,10 @@ import {
   IconPlus,
   IconSearch,
   IconTrash,
+  IconTrendingUp,
 } from "@/components/Icons";
 import MathInlineField from "@/components/MathInlineField";
+import MathVisualStudio from "@/components/MathVisualStudio";
 import QuizPreviewModal from "@/components/QuizPreviewModal";
 import type { GroupWithId } from "@/components/GroupManager";
 import type { QuizDoc, QuizMedia, QuizQuestion, UserDoc } from "@/types";
@@ -112,6 +114,8 @@ const QuizBuilder = ({
   const [libraryTab, setLibraryTab] = useState<"published" | "draft">("published");
   const [librarySearch, setLibrarySearch] = useState("");
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
+  const [isTopStudioOpen, setIsTopStudioOpen] = useState(false);
+  const [studioTargetIdx, setStudioTargetIdx] = useState(0);
   const [previewOverride, setPreviewOverride] = useState<{
     title: string;
     description?: string;
@@ -858,6 +862,58 @@ const QuizBuilder = ({
         </div>
         {students.length === 0 && <p className="empty-state">لا يوجد طلاب مسجّلون بعد.</p>}
       </fieldset>
+
+      <section className="studio-launcher-banner" aria-label="استوديو الرسوم البيانية والهندسة">
+        <div className="studio-launcher-top">
+          <div>
+            <h3>استوديو الرسوم البيانية والهندسة والرياضيات الشامل</h3>
+            <p className="quiz-hint">
+              اقترانات ومنحنيات متشعبة وتقارب ومماسات · المساحة تحت المنحنى ومجاميع ريمان · الحجوم الدورانية 3D · أشكال هندسية 2D ومجسمات 3D · جداول الإشارة والفترات والمتجهات والإحصاء.
+            </p>
+          </div>
+          <button
+            type="button"
+            className={isTopStudioOpen ? "btn-secondary" : "btn-emerald"}
+            onClick={() => setIsTopStudioOpen((prev) => !prev)}
+          >
+            <IconTrendingUp size={16} />
+            <span>{isTopStudioOpen ? "إخفاء الاستوديو" : "فتح استوديو الرسوم والهندسة"}</span>
+          </button>
+        </div>
+
+        {isTopStudioOpen && (
+          <div style={{ marginTop: 14 }}>
+            <div className="form-actions-row" style={{ marginBottom: 12 }}>
+              <label className="field" style={{ minWidth: 220 }}>
+                <span>إدراج الشكل الناتج مباشرةً في:</span>
+                <select
+                  value={Math.min(studioTargetIdx, Math.max(0, questions.length - 1))}
+                  onChange={(event) => setStudioTargetIdx(Number(event.target.value))}
+                >
+                  {questions.map((_, idx) => (
+                    <option key={idx} value={idx}>
+                      سؤال {idx + 1}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            <MathVisualStudio
+              insertButtonLabel={`إدراج الشكل في سؤال ${Math.min(studioTargetIdx, Math.max(0, questions.length - 1)) + 1}`}
+              onInsert={(url) => {
+                const safeIdx = Math.min(studioTargetIdx, Math.max(0, questions.length - 1));
+                const target = questions[safeIdx];
+                if (!target) return;
+                updateQuestion(target.key, {
+                  questionMedia: [...(target.questionMedia ?? []), { url, kind: "graph" }],
+                });
+                setFeedback(`تم إدراج الشكل الرياضي في السؤال رقم ${safeIdx + 1} بنجاح.`);
+              }}
+            />
+          </div>
+        )}
+      </section>
 
       <div className="quiz-question-stream">
         {questions.map((question, questionIndex) => {
