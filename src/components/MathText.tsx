@@ -45,7 +45,7 @@ const MathSpanInline = ({ latex }: MathSpanInlineProps) => {
     };
   }, [latex]);
 
-  return <span ref={containerRef} className="math-text-inline-math" />;
+  return <span ref={containerRef} dir="ltr" className="math-text-inline-math" />;
 };
 
 const splitSegments = (text: string): { type: "text" | "math"; value: string }[] => {

@@ -7,6 +7,7 @@ import {
   CANVAS_H,
   CANVAS_W,
   CURVE_COLORS,
+  lri,
   renderAreaUnderCurve,
   renderExtraMathTool,
   renderFunctionsPlot,
@@ -909,7 +910,7 @@ const MathVisualStudio = ({
 
               <div className="graph-symbols">
                 {SYMBOL_GROUPS.find((g) => g.label === activeSymbolGroup)?.tokens.map((t) => (
-                  <button key={t.label} type="button" onClick={() => insertTokenToPiece(t.token)}>
+                  <button key={t.label} type="button" dir="ltr" onClick={() => insertTokenToPiece(t.token)}>
                     {t.label}
                   </button>
                 ))}
@@ -939,7 +940,7 @@ const MathVisualStudio = ({
                   <label className="field">
                     <span>
                       <span className="graph-piece-swatch" style={{ background: CURVE_COLORS[idx % CURVE_COLORS.length] }} aria-hidden="true" />
-                      اقتران f{pieces.length > 1 ? idx + 1 : ""}(x)
+                      اقتران <bdi dir="ltr">f{pieces.length > 1 ? idx + 1 : ""}(x)</bdi>
                     </span>
                     <input
                       value={piece.expression}
@@ -970,9 +971,9 @@ const MathVisualStudio = ({
               </button>
 
               <div className="form-grid-2">
-                <label className="field"><span>خطوط تقارب رأسية x =</span><input value={vAsymptotes} onChange={(e) => setVAsymptotes(e.target.value)} placeholder="1, -2" dir="ltr" /></label>
-                <label className="field"><span>خطوط تقارب أفقية y =</span><input value={hAsymptotes} onChange={(e) => setHAsymptotes(e.target.value)} placeholder="2" dir="ltr" /></label>
-                <label className="field"><span>مماس عند x₀ =</span><input value={tangentX} onChange={(e) => setTangentX(e.target.value)} placeholder="اختياري" dir="ltr" /></label>
+                <label className="field"><span>خطوط تقارب رأسية <bdi dir="ltr">x =</bdi></span><input value={vAsymptotes} onChange={(e) => setVAsymptotes(e.target.value)} placeholder="1, -2" dir="ltr" /></label>
+                <label className="field"><span>خطوط تقارب أفقية <bdi dir="ltr">y =</bdi></span><input value={hAsymptotes} onChange={(e) => setHAsymptotes(e.target.value)} placeholder="2" dir="ltr" /></label>
+                <label className="field"><span>مماس عند <bdi dir="ltr">x₀ =</bdi></span><input value={tangentX} onChange={(e) => setTangentX(e.target.value)} placeholder="اختياري" dir="ltr" /></label>
                 <label className="field"><span>ثغرات مفتوحة ○ (للنهايات)</span><input value={openHoles} onChange={(e) => setOpenHoles(e.target.value)} placeholder="(1,3); (-2,0)" dir="ltr" /></label>
               </div>
               <label className="field"><span>نقاط ممتلئة مسمّاة ●</span><input value={customPoints} onChange={(e) => setCustomPoints(e.target.value)} placeholder="A(1,2); B(-1,0)" dir="ltr" /></label>
@@ -1038,7 +1039,7 @@ const MathVisualStudio = ({
                     setRiemannMode("none");
                   }}
                 >
-                  بين sin(x) و cos(x)
+                  بين <bdi dir="ltr">sin(x)</bdi> و <bdi dir="ltr">cos(x)</bdi>
                 </button>
                 <button
                   type="button"
@@ -1061,10 +1062,10 @@ const MathVisualStudio = ({
               </div>
 
               <div className="form-grid-2">
-                <label className="field"><span>الاقتران العلوي f(x)</span><input value={areaF} onChange={(e) => setAreaF(e.target.value)} dir="ltr" /></label>
-                <label className="field"><span>الاقتران السفلي g(x) (0 لمحور x)</span><input value={areaG} onChange={(e) => setAreaG(e.target.value)} dir="ltr" /></label>
-                <label className="field"><span>الحد السفلي للتكامل a</span><input value={areaA} onChange={(e) => setAreaA(e.target.value)} dir="ltr" /></label>
-                <label className="field"><span>الحد العلوي للتكامل b</span><input value={areaB} onChange={(e) => setAreaB(e.target.value)} dir="ltr" /></label>
+                <label className="field"><span>الاقتران العلوي <bdi dir="ltr">f(x)</bdi></span><input value={areaF} onChange={(e) => setAreaF(e.target.value)} dir="ltr" /></label>
+                <label className="field"><span>الاقتران السفلي <bdi dir="ltr">g(x)</bdi> (<bdi dir="ltr">0</bdi> لمحور <bdi dir="ltr">x</bdi>)</span><input value={areaG} onChange={(e) => setAreaG(e.target.value)} dir="ltr" /></label>
+                <label className="field"><span>الحد السفلي للتكامل <bdi dir="ltr">a</bdi></span><input value={areaA} onChange={(e) => setAreaA(e.target.value)} dir="ltr" /></label>
+                <label className="field"><span>الحد العلوي للتكامل <bdi dir="ltr">b</bdi></span><input value={areaB} onChange={(e) => setAreaB(e.target.value)} dir="ltr" /></label>
               </div>
 
               <div className="graph-bounds">
@@ -1107,28 +1108,28 @@ const MathVisualStudio = ({
             <>
               <div className="studio-presets-row">
                 <span className="math-inline-label">قوالب الحجوم (حادي عشر ف2 ومتقدم ف2):</span>
-                <button type="button" className="btn-secondary btn-sm" onClick={() => { setRevOuter("sqrt(x)"); setRevInner(""); setRevA("0"); setRevB("4"); setRevAxis("x"); }}>أقراص (√x حول x)</button>
-                <button type="button" className="btn-secondary btn-sm" onClick={() => { setRevOuter("sqrt(x)"); setRevInner("x^2"); setRevA("0"); setRevB("1"); setRevAxis("x"); }}>حلقات (√x و x²)</button>
+                <button type="button" className="btn-secondary btn-sm" onClick={() => { setRevOuter("sqrt(x)"); setRevInner(""); setRevA("0"); setRevB("4"); setRevAxis("x"); }}>أقراص (<bdi dir="ltr">√x</bdi> حول <bdi dir="ltr">x</bdi>)</button>
+                <button type="button" className="btn-secondary btn-sm" onClick={() => { setRevOuter("sqrt(x)"); setRevInner("x^2"); setRevA("0"); setRevB("1"); setRevAxis("x"); }}>حلقات (<bdi dir="ltr">√x</bdi> و <bdi dir="ltr">x²</bdi>)</button>
                 <button type="button" className="btn-secondary btn-sm" onClick={() => { setRevOuter("sqrt(9 - x^2)"); setRevInner(""); setRevA("-3"); setRevB("3"); setRevAxis("x"); }}>نصف دائرة (كرة)</button>
-                <button type="button" className="btn-secondary btn-sm" onClick={() => { setRevOuter("x^2 + 1"); setRevInner("1"); setRevA("0"); setRevB("2"); setRevAxis("y=k"); setRevAxisK("1"); }}>حول y = 1</button>
-                <button type="button" className="btn-secondary btn-sm" onClick={() => { setRevOuter("4 - x^2"); setRevInner("0"); setRevA("0"); setRevB("2"); setRevAxis("x=k"); setRevAxisK("-1"); }}>حول x = -1</button>
+                <button type="button" className="btn-secondary btn-sm" onClick={() => { setRevOuter("x^2 + 1"); setRevInner("1"); setRevA("0"); setRevB("2"); setRevAxis("y=k"); setRevAxisK("1"); }}>حول <bdi dir="ltr">y = 1</bdi></button>
+                <button type="button" className="btn-secondary btn-sm" onClick={() => { setRevOuter("4 - x^2"); setRevInner("0"); setRevA("0"); setRevB("2"); setRevAxis("x=k"); setRevAxisK("-1"); }}>حول <bdi dir="ltr">x = -1</bdi></button>
               </div>
 
               <div className="form-grid-2">
-                <label className="field"><span>الاقتران الخارجي R(x)</span><input value={revOuter} onChange={(e) => setRevOuter(e.target.value)} dir="ltr" /></label>
-                <label className="field"><span>الاقتران الداخلي r(x) (اختياري)</span><input value={revInner} onChange={(e) => setRevInner(e.target.value)} placeholder="فارغ للأقراص" dir="ltr" /></label>
-                <label className="field"><span>من a</span><input value={revA} onChange={(e) => setRevA(e.target.value)} dir="ltr" /></label>
-                <label className="field"><span>إلى b</span><input value={revB} onChange={(e) => setRevB(e.target.value)} dir="ltr" /></label>
+                <label className="field"><span>الاقتران الخارجي <bdi dir="ltr">R(x)</bdi></span><input value={revOuter} onChange={(e) => setRevOuter(e.target.value)} dir="ltr" /></label>
+                <label className="field"><span>الاقتران الداخلي <bdi dir="ltr">r(x)</bdi> (اختياري)</span><input value={revInner} onChange={(e) => setRevInner(e.target.value)} placeholder="فارغ للأقراص" dir="ltr" /></label>
+                <label className="field"><span>من <bdi dir="ltr">a</bdi></span><input value={revA} onChange={(e) => setRevA(e.target.value)} dir="ltr" /></label>
+                <label className="field"><span>إلى <bdi dir="ltr">b</bdi></span><input value={revB} onChange={(e) => setRevB(e.target.value)} dir="ltr" /></label>
               </div>
 
               <div className="form-grid-2">
                 <label className="field">
                   <span>محور الدوران</span>
                   <select value={revAxis} onChange={(e) => setRevAxis(e.target.value as "x" | "y" | "y=k" | "x=k")}>
-                    <option value="x">محور السينات (y = 0)</option>
-                    <option value="y=k">مستقيم أفقي (y = k)</option>
-                    <option value="y">محور الصادات (x = 0)</option>
-                    <option value="x=k">مستقيم رأسي (x = k)</option>
+                    <option value="x">{`محور السينات ${lri("(y = 0)")}`}</option>
+                    <option value="y=k">{`مستقيم أفقي ${lri("(y = k)")}`}</option>
+                    <option value="y">{`محور الصادات ${lri("(x = 0)")}`}</option>
+                    <option value="x=k">{`مستقيم رأسي ${lri("(x = k)")}`}</option>
                   </select>
                 </label>
                 {(revAxis === "y=k" || revAxis === "x=k") && (
@@ -1178,7 +1179,7 @@ const MathVisualStudio = ({
                   </optgroup>
                   <optgroup label="نظريات الدائرة (الحادي عشر الأكاديمي)">
                     <option value="circle-sector">دائرة وقطاع دائري ومماس</option>
-                    <option value="inscribed-angle">الزاوية المركزية والمحيطية (2θ و θ)</option>
+                    <option value="inscribed-angle">{`الزاوية المركزية والمحيطية ${lri("(2θ, θ)")}`}</option>
                     <option value="two-tangents">مماسان من نقطة خارجية للدائرة</option>
                   </optgroup>
                   <optgroup label="القطوع المخروطية">
@@ -1278,10 +1279,10 @@ const MathVisualStudio = ({
                 <>
                   <div className="studio-presets-row">
                     <span className="math-inline-label">قوالب كتاب الأعمال ف1:</span>
-                    <button type="button" className="btn-secondary btn-sm" onClick={() => { setGtVertices("A, B, C, D"); setGtEdges("A-B, B-C, C-D, D-A, A-C, B-D"); setGtLayout("circle"); setGtShowWeights(false); }}>مخطط تام K₄</button>
-                    <button type="button" className="btn-secondary btn-sm" onClick={() => { setGtVertices("A, B, C, X, Y, Z"); setGtEdges("A-X, A-Y, A-Z, B-X, B-Y, B-Z, C-X, C-Y, C-Z"); setGtLayout("bipartite"); setGtShowWeights(false); }}>ثنائي التجزئة K₃,₃</button>
+                    <button type="button" className="btn-secondary btn-sm" onClick={() => { setGtVertices("A, B, C, D"); setGtEdges("A-B, B-C, C-D, D-A, A-C, B-D"); setGtLayout("circle"); setGtShowWeights(false); }}>مخطط تام <bdi dir="ltr">K₄</bdi></button>
+                    <button type="button" className="btn-secondary btn-sm" onClick={() => { setGtVertices("A, B, C, X, Y, Z"); setGtEdges("A-X, A-Y, A-Z, B-X, B-Y, B-Z, C-X, C-Y, C-Z"); setGtLayout("bipartite"); setGtShowWeights(false); }}>ثنائي التجزئة <bdi dir="ltr">K₃,₃</bdi></button>
                     <button type="button" className="btn-secondary btn-sm" onClick={() => { setGtVertices("A, B, C, D, E"); setGtEdges("A-B:4, B-C:7, C-D:3, D-E:5, E-A:6, A-C:8, B-D:2"); setGtLayout("circle"); setGtShowWeights(true); }}>شبكة موزونة</button>
-                    <button type="button" className="btn-secondary btn-sm" onClick={() => { setGtVertices("A, B, C, D, E, F"); setGtEdges("A-B, A-C, B-D, B-E, C-F"); setGtLayout("tree"); setGtShowWeights(false); }}>شجرة (Tree)</button>
+                    <button type="button" className="btn-secondary btn-sm" onClick={() => { setGtVertices("A, B, C, D, E, F"); setGtEdges("A-B, A-C, B-D, B-E, C-F"); setGtLayout("tree"); setGtShowWeights(false); }}>شجرة (<bdi dir="ltr">Tree</bdi>)</button>
                   </div>
                   <div className="form-grid-2">
                     <label className="field"><span>الرؤوس (مفصولة بفاصلة)</span><input value={gtVertices} onChange={(e) => setGtVertices(e.target.value)} dir="ltr" /></label>
@@ -1289,13 +1290,13 @@ const MathVisualStudio = ({
                       <span>توزيع الرؤوس</span>
                       <select value={gtLayout} onChange={(e) => setGtLayout(e.target.value as "circle" | "bipartite" | "tree")}>
                         <option value="circle">دائري (مخطط عام / تام / أويلر)</option>
-                        <option value="bipartite">عمودان (ثنائي التجزئة Bipartite)</option>
-                        <option value="tree">هرمي (شجرة Tree)</option>
+                        <option value="bipartite">{`عمودان (ثنائي التجزئة ${lri("Bipartite")})`}</option>
+                        <option value="tree">{`هرمي (شجرة ${lri("Tree")})`}</option>
                       </select>
                     </label>
                   </div>
                   <label className="field">
-                    <span>الحواف (مثل A-B أو A-B:5 للوزن أو A-&gt;B للموجّه)</span>
+                    <span>الحواف (مثل <bdi dir="ltr">A-B</bdi> أو <bdi dir="ltr">A-B:5</bdi> للوزن أو <bdi dir="ltr">A-&gt;B</bdi> للموجّه)</span>
                     <input value={gtEdges} onChange={(e) => setGtEdges(e.target.value)} dir="ltr" />
                   </label>
                   <div className="form-actions-row">
@@ -1324,10 +1325,10 @@ const MathVisualStudio = ({
 
               {bizKind === "scatter" && (
                 <>
-                  <label className="field"><span>نقاط الانتشار (x,y مفصولة بـ ;) — الأعمال ف2</span><input value={scPtsText} onChange={(e) => setScPtsText(e.target.value)} dir="ltr" /></label>
+                  <label className="field"><span>نقاط الانتشار (<bdi dir="ltr">x, y</bdi> مفصولة بـ <bdi dir="ltr">;</bdi>) — الأعمال ف2</span><input value={scPtsText} onChange={(e) => setScPtsText(e.target.value)} dir="ltr" /></label>
                   <div className="form-actions-row">
                     <label className="checkbox-field"><input type="checkbox" checked={scShowReg} onChange={(e) => setScShowReg(e.target.checked)} /><span>رسم خط الانحدار ذو المربعات الصغرى</span></label>
-                    <label className="checkbox-field"><input type="checkbox" checked={scShowEqR} onChange={(e) => setScShowEqR(e.target.checked)} /><span>إظهار معادلة خط الانحدار ومعامل بيرسون r</span></label>
+                    <label className="checkbox-field"><input type="checkbox" checked={scShowEqR} onChange={(e) => setScShowEqR(e.target.checked)} /><span>إظهار معادلة خط الانحدار ومعامل بيرسون <bdi dir="ltr">r</bdi></span></label>
                   </div>
                 </>
               )}
@@ -1362,24 +1363,24 @@ const MathVisualStudio = ({
                     <label className="field">
                       <span>نوع التوزيع</span>
                       <select value={binKind} onChange={(e) => setBinKind(e.target.value as "binomial" | "geometric")}>
-                        <option value="binomial">ذو الحدين B(n, p)</option>
-                        <option value="geometric">الهندسي Geo(p)</option>
+                        <option value="binomial">{`ذو الحدين ${lri("B(n, p)")}`}</option>
+                        <option value="geometric">{`الهندسي ${lri("Geo(p)")}`}</option>
                       </select>
                     </label>
-                    <label className="field"><span>n (عدد المحاولات)</span><input type="number" min={2} max={20} value={binN} onChange={(e) => setBinN(e.target.value)} dir="ltr" /></label>
-                    <label className="field"><span>احتمال النجاح p</span><input type="number" step="0.05" min={0.05} max={0.95} value={binP} onChange={(e) => setBinP(e.target.value)} dir="ltr" /></label>
+                    <label className="field"><span><bdi dir="ltr">n</bdi> (عدد المحاولات)</span><input type="number" min={2} max={20} value={binN} onChange={(e) => setBinN(e.target.value)} dir="ltr" /></label>
+                    <label className="field"><span>احتمال النجاح <bdi dir="ltr">p</bdi></span><input type="number" step="0.05" min={0.05} max={0.95} value={binP} onChange={(e) => setBinP(e.target.value)} dir="ltr" /></label>
                   </div>
                   <div className="form-grid-2">
-                    <label className="field"><span>تظليل الأعمدة من k =</span><input type="number" value={binHiMin} onChange={(e) => setBinHiMin(e.target.value)} dir="ltr" /></label>
-                    <label className="field"><span>إلى k =</span><input type="number" value={binHiMax} onChange={(e) => setBinHiMax(e.target.value)} dir="ltr" /></label>
+                    <label className="field"><span>تظليل الأعمدة من <bdi dir="ltr">k =</bdi></span><input type="number" value={binHiMin} onChange={(e) => setBinHiMin(e.target.value)} dir="ltr" /></label>
+                    <label className="field"><span>إلى <bdi dir="ltr">k =</bdi></span><input type="number" value={binHiMax} onChange={(e) => setBinHiMax(e.target.value)} dir="ltr" /></label>
                   </div>
-                  <label className="checkbox-field"><input type="checkbox" checked={binShowStats} onChange={(e) => setBinShowStats(e.target.checked)} /><span>إظهار التوقع E(X) والتباين Var(X) والاحتمال المظلل</span></label>
+                  <label className="checkbox-field"><input type="checkbox" checked={binShowStats} onChange={(e) => setBinShowStats(e.target.checked)} /><span>إظهار التوقع <bdi dir="ltr">E(X)</bdi> والتباين <bdi dir="ltr">Var(X)</bdi> والاحتمال المظلل</span></label>
                 </>
               )}
 
               {bizKind === "linear-programming" && (
                 <>
-                  <label className="field"><span>القيود الخطية ax + by ≤ c (افصل بـ ;)</span><input value={lpConstraints} onChange={(e) => setLpConstraints(e.target.value)} dir="ltr" /></label>
+                  <label className="field"><span>القيود الخطية <bdi dir="ltr">ax + by ≤ c</bdi> (افصل بـ <bdi dir="ltr">;</bdi>)</span><input value={lpConstraints} onChange={(e) => setLpConstraints(e.target.value)} dir="ltr" /></label>
                   <label className="checkbox-field"><input type="checkbox" checked={lpShowCorners} onChange={(e) => setLpShowCorners(e.target.checked)} /><span>إظهار إحداثيات رؤوس منطقة الحلول الممكنة</span></label>
                 </>
               )}
@@ -1404,8 +1405,8 @@ const MathVisualStudio = ({
                     <label className="field"><span>إلى b</span><input type="number" step="0.1" value={normB} onChange={(e) => setNormB(e.target.value)} dir="ltr" /></label>
                   </div>
                   <div className="form-actions-row">
-                    <label className="checkbox-field"><input type="checkbox" checked={normShowProb} onChange={(e) => setNormShowProb(e.target.checked)} /><span>إظهار قيمة الاحتمال P(a ≤ X ≤ b)</span></label>
-                    <label className="checkbox-field"><input type="checkbox" checked={normShowEmpirical} onChange={(e) => setNormShowEmpirical(e.target.checked)} /><span>إظهار القاعدة التجريبية (68% - 95% - 99.7%)</span></label>
+                    <label className="checkbox-field"><input type="checkbox" checked={normShowProb} onChange={(e) => setNormShowProb(e.target.checked)} /><span>إظهار قيمة الاحتمال <bdi dir="ltr">P(a ≤ X ≤ b)</bdi></span></label>
+                    <label className="checkbox-field"><input type="checkbox" checked={normShowEmpirical} onChange={(e) => setNormShowEmpirical(e.target.checked)} /><span>إظهار القاعدة التجريبية (<bdi dir="ltr">68% – 95% – 99.7%</bdi>)</span></label>
                   </div>
                 </>
               )}
@@ -1415,9 +1416,9 @@ const MathVisualStudio = ({
                   <label className="field"><span>اسم الحادث 1</span><input value={vennLabelA} onChange={(e) => setVennLabelA(e.target.value)} dir="ltr" /></label>
                   <label className="field"><span>اسم الحادث 2</span><input value={vennLabelB} onChange={(e) => setVennLabelB(e.target.value)} dir="ltr" /></label>
                   <label className="field"><span>خارج المجموعتين</span><input value={vennOutside} onChange={(e) => setVennOutside(e.target.value)} dir="ltr" /></label>
-                  <label className="field"><span>A فقط</span><input value={vennOnlyA} onChange={(e) => setVennOnlyA(e.target.value)} dir="ltr" /></label>
-                  <label className="field"><span>التقاطع A ∩ B</span><input value={vennBoth} onChange={(e) => setVennBoth(e.target.value)} dir="ltr" /></label>
-                  <label className="field"><span>B فقط</span><input value={vennOnlyB} onChange={(e) => setVennOnlyB(e.target.value)} dir="ltr" /></label>
+                  <label className="field"><span><bdi dir="ltr">A</bdi> فقط</span><input value={vennOnlyA} onChange={(e) => setVennOnlyA(e.target.value)} dir="ltr" /></label>
+                  <label className="field"><span>التقاطع <bdi dir="ltr">A ∩ B</bdi></span><input value={vennBoth} onChange={(e) => setVennBoth(e.target.value)} dir="ltr" /></label>
+                  <label className="field"><span><bdi dir="ltr">B</bdi> فقط</span><input value={vennOnlyB} onChange={(e) => setVennOnlyB(e.target.value)} dir="ltr" /></label>
                 </div>
               )}
 
@@ -1454,29 +1455,29 @@ const MathVisualStudio = ({
               {algKind === "complex" && (
                 <>
                   <label className="field">
-                    <span>نوع المحل الهندسي في المستوى المركب (2026_MT12_SE1 الوحدة 4)</span>
+                    <span>نوع المحل الهندسي في المستوى المركب (المتقدم ف1 — الوحدة 4)</span>
                     <select value={cplxMode} onChange={(e) => setCplxMode(e.target.value as ComplexLocusMode)}>
-                      <option value="circle">دائرة أو قرص: |z - z₀| = r أو ≤ r</option>
-                      <option value="bisector">منصف عمودي بين نقطتين: |z - z₁| = |z - z₂|</option>
-                      <option value="ray">شعاع أو قطاع بسعة: Arg(z - z₀) = θ</option>
+                      <option value="circle">{`دائرة أو قرص: ${lri("|z - z₀| = r")} أو ${lri("|z - z₀| ≤ r")}`}</option>
+                      <option value="bisector">{`منصف عمودي بين نقطتين: ${lri("|z - z₁| = |z - z₂|")}`}</option>
+                      <option value="ray">{`شعاع أو قطاع بسعة: ${lri("Arg(z - z₀) = θ")}`}</option>
                     </select>
                   </label>
                   <div className="graph-bounds">
-                    <label className="field"><span>Re(z₁)</span><input type="number" value={cplxRe1} onChange={(e) => setCplxRe1(e.target.value)} dir="ltr" /></label>
-                    <label className="field"><span>Im(z₁)</span><input type="number" value={cplxIm1} onChange={(e) => setCplxIm1(e.target.value)} dir="ltr" /></label>
+                    <label className="field"><span><bdi dir="ltr">Re(z₁)</bdi></span><input type="number" value={cplxRe1} onChange={(e) => setCplxRe1(e.target.value)} dir="ltr" /></label>
+                    <label className="field"><span><bdi dir="ltr">Im(z₁)</bdi></span><input type="number" value={cplxIm1} onChange={(e) => setCplxIm1(e.target.value)} dir="ltr" /></label>
                     {cplxMode === "circle" && (
-                      <label className="field"><span>نصف القطر r</span><input type="number" value={cplxRadius} onChange={(e) => setCplxRadius(e.target.value)} dir="ltr" /></label>
+                      <label className="field"><span>نصف القطر <bdi dir="ltr">r</bdi></span><input type="number" value={cplxRadius} onChange={(e) => setCplxRadius(e.target.value)} dir="ltr" /></label>
                     )}
                     {cplxMode === "bisector" && (
                       <>
-                        <label className="field"><span>Re(z₂)</span><input type="number" value={cplxRe2} onChange={(e) => setCplxRe2(e.target.value)} dir="ltr" /></label>
-                        <label className="field"><span>Im(z₂)</span><input type="number" value={cplxIm2} onChange={(e) => setCplxIm2(e.target.value)} dir="ltr" /></label>
+                        <label className="field"><span><bdi dir="ltr">Re(z₂)</bdi></span><input type="number" value={cplxRe2} onChange={(e) => setCplxRe2(e.target.value)} dir="ltr" /></label>
+                        <label className="field"><span><bdi dir="ltr">Im(z₂)</bdi></span><input type="number" value={cplxIm2} onChange={(e) => setCplxIm2(e.target.value)} dir="ltr" /></label>
                       </>
                     )}
                     {cplxMode === "ray" && (
                       <>
-                        <label className="field"><span>الزاوية θ₁ (°)</span><input type="number" value={cplxAng1} onChange={(e) => setCplxAng1(e.target.value)} dir="ltr" /></label>
-                        <label className="field"><span>الزاوية θ₂ (°)</span><input type="number" value={cplxAng2} onChange={(e) => setCplxAng2(e.target.value)} dir="ltr" /></label>
+                        <label className="field"><span>الزاوية <bdi dir="ltr">θ₁ (°)</bdi></span><input type="number" value={cplxAng1} onChange={(e) => setCplxAng1(e.target.value)} dir="ltr" /></label>
+                        <label className="field"><span>الزاوية <bdi dir="ltr">θ₂ (°)</bdi></span><input type="number" value={cplxAng2} onChange={(e) => setCplxAng2(e.target.value)} dir="ltr" /></label>
                       </>
                     )}
                   </div>
@@ -1490,20 +1491,20 @@ const MathVisualStudio = ({
               {algKind === "vectors-3d" && (
                 <>
                   <div className="graph-bounds">
-                    <label className="field"><span>vₓ</span><input type="number" value={v3x} onChange={(e) => setV3x(e.target.value)} dir="ltr" /></label>
-                    <label className="field"><span>vᵧ</span><input type="number" value={v3y} onChange={(e) => setV3y(e.target.value)} dir="ltr" /></label>
-                    <label className="field"><span>v_z</span><input type="number" value={v3z} onChange={(e) => setV3z(e.target.value)} dir="ltr" /></label>
+                    <label className="field"><span><bdi dir="ltr">v<sub>x</sub></bdi></span><input type="number" value={v3x} onChange={(e) => setV3x(e.target.value)} dir="ltr" /></label>
+                    <label className="field"><span><bdi dir="ltr">v<sub>y</sub></bdi></span><input type="number" value={v3y} onChange={(e) => setV3y(e.target.value)} dir="ltr" /></label>
+                    <label className="field"><span><bdi dir="ltr">v<sub>z</sub></bdi></span><input type="number" value={v3z} onChange={(e) => setV3z(e.target.value)} dir="ltr" /></label>
                     <label className="field"><span>الرمز</span><input value={v3Label} onChange={(e) => setV3Label(e.target.value)} dir="ltr" /></label>
                   </div>
                   <label className="checkbox-field">
                     <input type="checkbox" checked={v3ShowSecond} onChange={(e) => setV3ShowSecond(e.target.checked)} />
-                    <span>إضافة متجه ثانٍ u وحساب الضرب القياسي u·v والزاوية θ بينهما</span>
+                    <span>إضافة متجه ثانٍ <bdi dir="ltr">u</bdi> وحساب الضرب القياسي <bdi dir="ltr">u·v</bdi> والزاوية <bdi dir="ltr">θ</bdi> بينهما</span>
                   </label>
                   {v3ShowSecond && (
                     <div className="form-grid-3">
-                      <label className="field"><span>uₓ</span><input type="number" value={u3x} onChange={(e) => setU3x(e.target.value)} dir="ltr" /></label>
-                      <label className="field"><span>uᵧ</span><input type="number" value={u3y} onChange={(e) => setU3y(e.target.value)} dir="ltr" /></label>
-                      <label className="field"><span>u_z</span><input type="number" value={u3z} onChange={(e) => setU3z(e.target.value)} dir="ltr" /></label>
+                      <label className="field"><span><bdi dir="ltr">u<sub>x</sub></bdi></span><input type="number" value={u3x} onChange={(e) => setU3x(e.target.value)} dir="ltr" /></label>
+                      <label className="field"><span><bdi dir="ltr">u<sub>y</sub></bdi></span><input type="number" value={u3y} onChange={(e) => setU3y(e.target.value)} dir="ltr" /></label>
+                      <label className="field"><span><bdi dir="ltr">u<sub>z</sub></bdi></span><input type="number" value={u3z} onChange={(e) => setU3z(e.target.value)} dir="ltr" /></label>
                     </div>
                   )}
                 </>
@@ -1538,7 +1539,7 @@ const MathVisualStudio = ({
                     <label className="field"><span>vₓ</span><input type="number" value={vx} onChange={(e) => setVx(e.target.value)} dir="ltr" /></label>
                     <label className="field"><span>vᵧ</span><input type="number" value={vy} onChange={(e) => setVy(e.target.value)} dir="ltr" /></label>
                   </div>
-                  <label className="checkbox-field"><input type="checkbox" checked={showVecSum} onChange={(e) => setShowVecSum(e.target.checked)} /><span>إظهار المحصلة u + v</span></label>
+                  <label className="checkbox-field"><input type="checkbox" checked={showVecSum} onChange={(e) => setShowVecSum(e.target.checked)} /><span>إظهار المحصلة <bdi dir="ltr">u + v</bdi></span></label>
                 </>
               )}
             </>
@@ -1549,6 +1550,7 @@ const MathVisualStudio = ({
           <div className="math-studio-canvas-frame">
             <canvas
               ref={canvasRef}
+              dir="ltr"
               style={{ width: "100%", maxWidth: CANVAS_W, height: "auto", aspectRatio: `${CANVAS_W} / ${CANVAS_H}` }}
               className="graph-canvas"
               aria-label="معاينة الشكل الرياضي"

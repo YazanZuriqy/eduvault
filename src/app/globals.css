@@ -2581,6 +2581,7 @@ textarea:focus-visible {
 .math-text-inline-math {
   direction: ltr;
   display: inline-block;
+  unicode-bidi: isolate;
 }
 
 .quiz-builder {

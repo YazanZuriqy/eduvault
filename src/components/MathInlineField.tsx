@@ -56,23 +56,23 @@ const MATH_TOOL_GROUPS: MathToolGroup[] = [
       { label: "تكامل محدد", latex: "\\int_{#0}^{#1} #2\\,d#3" },
       { label: "مشتقة", latex: "\\frac{d#0}{d#1}" },
       { label: "مشتقة جزئية", latex: "\\frac{\\partial #0}{\\partial #1}" },
-      { label: "مجموع Σ", latex: "\\sum_{#0}^{#1} #2" },
-      { label: "جداء Π", latex: "\\prod_{#0}^{#1} #2" },
-      { label: "دالة عامة f(x)", latex: "f(#0)" },
-      { label: "أسي eˣ", latex: "e^{#0}" },
-      { label: "لوغاريتم ln", latex: "\\ln(#0)" },
+      { label: "مجموع \u2066Σ\u2069", latex: "\\sum_{#0}^{#1} #2" },
+      { label: "جداء \u2066Π\u2069", latex: "\\prod_{#0}^{#1} #2" },
+      { label: "دالة عامة \u2066f(x)\u2069", latex: "f(#0)" },
+      { label: "أسي \u2066eˣ\u2069", latex: "e^{#0}" },
+      { label: "لوغاريتم \u2066ln\u2069", latex: "\\ln(#0)" },
       { label: "لوغاريتم بأساس", latex: "\\log_{#0}(#1)" },
     ],
   },
   {
     label: "المثلثات",
     tools: [
-      { label: "جا sin", latex: "\\sin(#0)" },
-      { label: "جتا cos", latex: "\\cos(#0)" },
-      { label: "ظا tan", latex: "\\tan(#0)" },
-      { label: "قتا csc", latex: "\\csc(#0)" },
-      { label: "قا sec", latex: "\\sec(#0)" },
-      { label: "ظتا cot", latex: "\\cot(#0)" },
+      { label: "جا \u2066sin\u2069", latex: "\\sin(#0)" },
+      { label: "جتا \u2066cos\u2069", latex: "\\cos(#0)" },
+      { label: "ظا \u2066tan\u2069", latex: "\\tan(#0)" },
+      { label: "قتا \u2066csc\u2069", latex: "\\csc(#0)" },
+      { label: "قا \u2066sec\u2069", latex: "\\sec(#0)" },
+      { label: "ظتا \u2066cot\u2069", latex: "\\cot(#0)" },
       { label: "sin⁻¹", latex: "\\sin^{-1}(#0)" },
     ],
   },
@@ -100,11 +100,11 @@ const MATH_TOOL_GROUPS: MathToolGroup[] = [
   {
     label: "الكسور والقوى",
     tools: [
-      { label: "كسر a⁄b", latex: "\\frac{#0}{#1}" },
-      { label: "أُس xⁿ", latex: "#0^{#1}" },
+      { label: "كسر \u2066a⁄b\u2069", latex: "\\frac{#0}{#1}" },
+      { label: "أُس \u2066xⁿ\u2069", latex: "#0^{#1}" },
       { label: "دليل سفلي", latex: "#0_{#1}" },
       { label: "جذر تربيعي", latex: "\\sqrt{#0}" },
-      { label: "جذر من الرتبة n", latex: "\\sqrt[#0]{#1}" },
+      { label: "جذر من الرتبة \u2066n\u2069", latex: "\\sqrt[#0]{#1}" },
       { label: "قيمة مطلقة", latex: "\\left|#0\\right|" },
     ],
   },
@@ -348,7 +348,13 @@ const MathInlineField = ({ label, value, onChange, media, onAddMedia, onRemoveMe
           </div>
           <div className="math-toolbar-buttons">
             {activeTools.map((tool) => (
-              <button key={tool.label} type="button" className="math-tool-button" onClick={() => handleToolClick(tool)}>
+              <button
+                key={tool.label}
+                type="button"
+                className="math-tool-button"
+                dir={/[\u0600-\u06FF]/.test(tool.label) ? "rtl" : "ltr"}
+                onClick={() => handleToolClick(tool)}
+              >
                 {tool.label}
               </button>
             ))}

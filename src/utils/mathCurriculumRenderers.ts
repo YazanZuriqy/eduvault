@@ -3,8 +3,11 @@ import {
   CANVAS_H,
   CANVAS_W,
   CURVE_COLORS,
+  drawArabicText,
   drawCoordinateGrid,
   drawLabelBadge,
+  lri,
+  rli,
   setupCrispCanvas,
 } from "@/utils/mathCanvasRenderers";
 
@@ -97,7 +100,7 @@ export const renderCurriculum2D = (canvas: HTMLCanvasElement, spec: Curriculum2D
 
     drawLabelBadge(ctx, spec.label1.trim() || `${centralDeg}°`, cx, cy + 32, "#e05d44");
     drawLabelBadge(ctx, spec.label2.trim() || `${(centralDeg / 2).toFixed(0)}°`, pC.x + 8, pC.y + 34, "#0f766e");
-    summary = `المركزية = ${centralDeg}°   |   المحيطية = ${(centralDeg / 2).toFixed(1)}°`;
+    summary = `المركزية = ${lri(`${centralDeg}°`)}   |   المحيطية = ${lri(`${(centralDeg / 2).toFixed(1)}°`)}`;
   } else if (spec.kind === "two-tangents") {
     // مماسان من نقطة خارجية للدائرة (الحادي عشر الأكاديمي)
     const r = 104;
@@ -419,14 +422,15 @@ export const renderCurriculum2D = (canvas: HTMLCanvasElement, spec: Curriculum2D
 
   if (spec.showMetrics && summary) {
     ctx.save();
+    ctx.direction = /[\u0600-\u06FF]/.test(summary) ? "rtl" : "ltr";
     ctx.font = "bold 12px 'Space Grotesk', 'Cairo', sans-serif";
     const w = ctx.measureText(summary).width + 20;
     ctx.fillStyle = "#0f231f";
     ctx.fillRect(CANVAS_W - w - 14, 10, w, 24);
     ctx.fillStyle = "#d4ef58";
-    ctx.textAlign = "right";
+    ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(summary, CANVAS_W - 24, 22);
+    ctx.fillText(summary, CANVAS_W - 14 - w / 2, 22);
     ctx.restore();
   }
 };
@@ -646,7 +650,7 @@ export const renderRelated3D = (canvas: HTMLCanvasElement, spec: Related3DSpec):
     drawLabelBadge(ctx, `H = ${l1}`, lampX - 28, (lampTopY + groundY) / 2);
     drawLabelBadge(ctx, `h = ${l2}`, personX - 24, groundY - personH / 2, "#0f766e");
     drawLabelBadge(ctx, "x", (lampX + personX) / 2, groundY + 22);
-    drawLabelBadge(ctx, l3 || "s (الظل)", (personX + Math.min(CANVAS_W - 44, shadowTipX)) / 2, groundY + 22, "#e05d44");
+    drawLabelBadge(ctx, l3 || `s ${rli("(الظل)")}`, (personX + Math.min(CANVAS_W - 44, shadowTipX)) / 2, groundY + 22, "#e05d44");
     summary = `s / ${l2} = (x + s) / ${l1}`;
   } else if (spec.kind === "cylinder-in-cone") {
     // أسطوانة محصورة داخل مخروط (تطبيقات القيم القصوى ثلاثية الأبعاد)
@@ -698,14 +702,15 @@ export const renderRelated3D = (canvas: HTMLCanvasElement, spec: Related3DSpec):
 
   if (spec.showMetrics && summary) {
     ctx.save();
+    ctx.direction = /[\u0600-\u06FF]/.test(summary) ? "rtl" : "ltr";
     ctx.font = "bold 12px 'Space Grotesk', 'Cairo', sans-serif";
     const w = ctx.measureText(summary).width + 20;
     ctx.fillStyle = "#0f231f";
     ctx.fillRect(CANVAS_W - w - 14, 10, w, 24);
     ctx.fillStyle = "#d4ef58";
-    ctx.textAlign = "right";
+    ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(summary, CANVAS_W - 24, 22);
+    ctx.fillText(summary, CANVAS_W - 14 - w / 2, 22);
     ctx.restore();
   }
 };
@@ -941,7 +946,7 @@ export const renderBusinessTool = (canvas: HTMLCanvasElement, spec: BusinessSpec
     drawLabelBadge(ctx, "منطقة الربح", toPxX(xStar * 1.45), toPxY(yStar * 1.38), "#0f766e");
     drawLabelBadge(ctx, "خسارة", toPxX(xStar * 0.35), toPxY(F * 0.72), "#dc2626");
     if (spec.beShowPoint) {
-      drawLabelBadge(ctx, `التعادل (${xStar.toFixed(1)}, ${yStar.toFixed(0)})`, toPxX(xStar), toPxY(yStar) - 20);
+      drawLabelBadge(ctx, `التعادل ${lri(`(${xStar.toFixed(1)}, ${yStar.toFixed(0)})`)}`, toPxX(xStar), toPxY(yStar) - 20);
     }
     ctx.restore();
     return null;
@@ -1132,7 +1137,7 @@ export const renderBusinessTool = (canvas: HTMLCanvasElement, spec: BusinessSpec
   ctx.fillStyle = "#0f231f";
   ctx.font = "bold 16px 'Cairo', sans-serif";
   ctx.textAlign = "center";
-  ctx.fillText(spec.boxTitle || "مخطط الصندوق ذو العارضتين", CANVAS_W / 2, 42);
+  drawArabicText(ctx, spec.boxTitle || "مخطط الصندوق ذو العارضتين", CANVAS_W / 2, 42);
 
   const boxY = 175;
   const boxH = 84;
@@ -1301,7 +1306,7 @@ export const renderVector3D = (canvas: HTMLCanvasElement, spec: Vector3DSpec): v
     ctx.fill();
     ctx.restore();
 
-    drawLabelBadge(ctx, `${name} = <${x}, ${y}, ${z}>`, pV.px + 14, pV.py - 16, color);
+    drawLabelBadge(ctx, `${name} = ⟨${x}, ${y}, ${z}⟩`, pV.px + 14, pV.py - 16, color);
   };
 
   drawArrow3D(spec.vx, spec.vy, spec.vz, "#e05d44", spec.label || "v", true);

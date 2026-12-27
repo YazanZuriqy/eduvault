@@ -12,6 +12,22 @@ const PAD = 42;
 
 export const CURVE_COLORS = ["#0f766e", "#e05d44", "#2563eb", "#7c3aed", "#d97706", "#db2777"];
 
+// Unicode Bidirectional Isolate helpers for mixed Arabic + Math strings
+export const lri = (text: string): string => `\u2066${text}\u2069`;
+export const rli = (text: string): string => `\u2067${text}\u2069`;
+
+export const drawArabicText = (
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+): void => {
+  ctx.save();
+  ctx.direction = "rtl";
+  ctx.fillText(text, x, y);
+  ctx.restore();
+};
+
 export const setupCrispCanvas = (
   canvas: HTMLCanvasElement,
   w = CANVAS_W,
@@ -23,6 +39,8 @@ export const setupCrispCanvas = (
   const ctx = canvas.getContext("2d");
   if (!ctx) return null;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  // Always default canvas text to LTR so mathematical symbols (|, <, >, ≤, ≥, ⟨⟩, -) never mirror or reorder on RTL pages.
+  ctx.direction = "ltr";
   ctx.fillStyle = "#ffffff";
   ctx.fillRect(0, 0, w, h);
   return ctx;
@@ -986,9 +1004,11 @@ export const drawLabelBadge = (
 ) => {
   if (!text.trim()) return;
   ctx.save();
-  ctx.font = "bold 13px 'Space Grotesk', 'Cairo', sans-serif";
-  const w = ctx.measureText(text).width + 12;
-  ctx.fillStyle = "rgba(255,255,255,0.92)";
+  const isArabicLead = /^[\s\u0600-\u06FF]/.test(text) && /[\u0600-\u06FF]/.test(text);
+  ctx.direction = isArabicLead ? "rtl" : "ltr";
+  ctx.font = "bold 13px 'Space Grotesk', 'Segoe UI Symbol', 'Cairo', sans-serif";
+  const w = ctx.measureText(text).width + 14;
+  ctx.fillStyle = "rgba(255,255,255,0.94)";
   ctx.fillRect(x - w / 2, y - 11, w, 22);
   ctx.fillStyle = color;
   ctx.textAlign = "center";
@@ -1988,7 +2008,7 @@ export const renderExtraMathTool = (canvas: HTMLCanvasElement, spec: ExtraMathSp
     ctx.fillStyle = "#0f231f";
     ctx.font = "bold 16px 'Space Grotesk', 'Cairo', sans-serif";
     ctx.textAlign = "center";
-    ctx.fillText(`جدول دراسة إشارة ${spec.scLabel || "f'(x)"}`, CANVAS_W / 2, 46);
+    drawArabicText(ctx, `جدول دراسة إشارة ${lri(spec.scLabel || "f'(x)")}`, CANVAS_W / 2, 46);
 
     // Table frame
     const totalH = spec.scShowArrows ? 46 + rowH * 2 : 46 + rowH;
@@ -2173,7 +2193,7 @@ export const renderExtraMathTool = (canvas: HTMLCanvasElement, spec: ExtraMathSp
   ctx.fillStyle = "#0f231f";
   ctx.font = "bold 15px 'Cairo', sans-serif";
   ctx.textAlign = "center";
-  ctx.fillText(spec.barTitle || "التمثيل بالأعمدة البيانية", CANVAS_W / 2, 28);
+  drawArabicText(ctx, spec.barTitle || "التمثيل بالأعمدة البيانية", CANVAS_W / 2, 28);
 
   // Horizontal grid + Y ticks
   const steps = 5;

@@ -2,8 +2,11 @@ import {
   CANVAS_H,
   CANVAS_W,
   CURVE_COLORS,
+  drawArabicText,
   drawCoordinateGrid,
   drawLabelBadge,
+  lri,
+  rli,
   setupCrispCanvas,
 } from "@/utils/mathCanvasRenderers";
 
@@ -216,7 +219,7 @@ export const renderGraphTheory = (canvas: HTMLCanvasElement, spec: GraphTheorySp
       : oddCount === 2
         ? "شبه أويلري (رأسان فرديان)"
         : `عدد الرؤوس الفردية: ${oddCount}`;
-  drawLabelBadge(ctx, `V=${vertices.length}  |  E=${edges.length}  |  ${eulerLabel}`, CANVAS_W / 2, 22, "#0f231f");
+  drawLabelBadge(ctx, `V = ${vertices.length}  |  E = ${edges.length}  |  ${rli(eulerLabel)}`, CANVAS_W / 2, 22, "#0f231f");
   return null;
 };
 
@@ -260,12 +263,12 @@ export const renderBinPacking = (canvas: HTMLCanvasElement, spec: BinPackingSpec
 
   const title =
     spec.algorithm === "first-fit-decreasing"
-      ? `تعبئة الصناديق التنازلية (First Fit Decreasing) — السعة ${cap}`
-      : `تعبئة الصناديق (First Fit) — السعة ${cap}`;
+      ? `تعبئة الصناديق التنازلية ${lri("(First Fit Decreasing)")} — السعة ${lri(String(cap))}`
+      : `تعبئة الصناديق ${lri("(First Fit)")} — السعة ${lri(String(cap))}`;
   ctx.fillStyle = "#0f231f";
   ctx.font = "bold 14.5px 'Cairo', sans-serif";
   ctx.textAlign = "center";
-  ctx.fillText(title, CANVAS_W / 2, 30);
+  drawArabicText(ctx, title, CANVAS_W / 2, 30);
 
   const left = 54;
   const right = CANVAS_W - 34;
@@ -315,12 +318,12 @@ export const renderBinPacking = (canvas: HTMLCanvasElement, spec: BinPackingSpec
     ctx.fillStyle = "#0f231f";
     ctx.font = "bold 12px 'Cairo', sans-serif";
     ctx.textAlign = "center";
-    ctx.fillText(`صندوق ${bIdx + 1}`, bx + binW / 2, botY + 20);
+    drawArabicText(ctx, `صندوق ${bIdx + 1}`, bx + binW / 2, botY + 20);
     if (spec.showRemaining) {
       const rem = cap - usedTotal;
       ctx.fillStyle = rem === 0 ? "#0f766e" : "#4b645d";
-      ctx.font = "600 10.5px 'Space Grotesk', sans-serif";
-      ctx.fillText(rem === 0 ? "ممتلئ" : `متبقٍ ${rem}`, bx + binW / 2, topY - 12);
+      ctx.font = "600 10.5px 'Cairo', 'Space Grotesk', sans-serif";
+      drawArabicText(ctx, rem === 0 ? "ممتلئ" : `متبقٍ ${rem}`, bx + binW / 2, topY - 12);
     }
   });
 
@@ -457,7 +460,7 @@ export const renderTimeSeries = (canvas: HTMLCanvasElement, spec: TimeSeriesSpec
   ctx.fillStyle = "#0f231f";
   ctx.font = "bold 15px 'Cairo', sans-serif";
   ctx.textAlign = "center";
-  ctx.fillText(spec.title || "السلسلة الزمنية والأوساط المتحركة", CANVAS_W / 2, 26);
+  drawArabicText(ctx, spec.title || "السلسلة الزمنية والأوساط المتحركة", CANVAS_W / 2, 26);
 
   // Horizontal grid
   for (let i = 0; i <= 5; i += 1) {
@@ -613,12 +616,12 @@ export const renderBinomialDist = (canvas: HTMLCanvasElement, spec: BinomialSpec
 
   const title =
     spec.distKind === "binomial"
-      ? `توزيع ذي الحدين  X ~ B(${n}, ${p.toFixed(2)})`
-      : `التوزيع الهندسي  X ~ Geo(${p.toFixed(2)})`;
+      ? `توزيع ذي الحدين  ${lri(`X ~ B(${n}, ${p.toFixed(2)})`)}`
+      : `التوزيع الهندسي  ${lri(`X ~ Geo(${p.toFixed(2)})`)}`;
   ctx.fillStyle = "#0f231f";
   ctx.font = "bold 14.5px 'Space Grotesk', 'Cairo', sans-serif";
   ctx.textAlign = "center";
-  ctx.fillText(title, CANVAS_W / 2, 24);
+  drawArabicText(ctx, title, CANVAS_W / 2, 24);
 
   // Y grid
   for (let i = 0; i <= 4; i += 1) {
@@ -742,7 +745,6 @@ export const renderComplexLoci = (canvas: HTMLCanvasElement, spec: ComplexLociSp
     ctx.fillStyle = "#e05d44";
     ctx.fill();
     drawLabelBadge(ctx, `(${spec.re1}, ${spec.im1})`, p1x + 30, p1y - 14, "#e05d44");
-    drawLabelBadge(ctx, `|z - (${spec.re1}+${spec.im1}i)| ${spec.shadeRegion ? "≤" : "="} ${spec.radius}`, CANVAS_W / 2, plotTop + 16);
   } else if (spec.mode === "bisector") {
     // Perpendicular bisector of z1 and z2: |z - z1| = |z - z2|
     const p2x = toPxX(spec.re2);
@@ -854,9 +856,43 @@ export const renderComplexLoci = (canvas: HTMLCanvasElement, spec: ComplexLociSp
     ctx.lineWidth = 2.2;
     ctx.stroke();
 
-    drawLabelBadge(ctx, `θ₁=${spec.angleDeg1}°`, p1x + 48, p1y - 24, "#0f766e");
+    drawLabelBadge(ctx, `θ₁ = ${spec.angleDeg1}°`, p1x + 48, p1y - 24, "#0f766e");
   }
 
+  ctx.restore();
+
+  // Draw the locus equation cleanly in the top-left header margin (outside plot clip, never overlapping the Im axis)
+  const fmtComplex = (re: number, im: number) => {
+    if (im === 0) return String(re);
+    const imPart = Math.abs(im) === 1 ? "i" : `${Math.abs(im)}i`;
+    if (re === 0) return im < 0 ? `-${imPart}` : imPart;
+    return `${re} ${im < 0 ? "-" : "+"} ${imPart}`;
+  };
+  const fmtShift = (re: number, im: number) => {
+    if (re === 0 && im === 0) return "z";
+    if (im === 0 && re > 0) return `z - ${re}`;
+    if (im === 0 && re < 0) return `z + ${Math.abs(re)}`;
+    return `z - (${fmtComplex(re, im)})`;
+  };
+  const locusFormula =
+    spec.mode === "circle"
+      ? `|${fmtShift(spec.re1, spec.im1)}| ${spec.shadeRegion ? "≤" : "="} ${spec.radius}`
+      : spec.mode === "bisector"
+        ? `|${fmtShift(spec.re1, spec.im1)}| ${spec.shadeRegion ? "≤" : "="} |${fmtShift(spec.re2, spec.im2)}|`
+        : spec.shadeRegion
+          ? `${spec.angleDeg1}° ≤ Arg(${fmtShift(spec.re1, spec.im1)}) ≤ ${spec.angleDeg2}°`
+          : `Arg(${fmtShift(spec.re1, spec.im1)}) = ${spec.angleDeg1}°`;
+
+  ctx.save();
+  ctx.direction = "ltr";
+  ctx.font = "bold 12px 'Space Grotesk', 'Segoe UI Symbol', sans-serif";
+  const pillW = ctx.measureText(locusFormula).width + 18;
+  ctx.fillStyle = "#0f231f";
+  ctx.fillRect(plotLeft, 6, pillW, 24);
+  ctx.fillStyle = "#d4ef58";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(locusFormula, plotLeft + pillW / 2, 18);
   ctx.restore();
 };
 
