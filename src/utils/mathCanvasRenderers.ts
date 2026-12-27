@@ -196,6 +196,7 @@ export interface FunctionsPlotSpec {
   hAsymptotes: string;
   tangentX: string;
   customPoints: string; // format: A(1,2); B(-1,0)
+  openHoles?: string; // format: (1,2); (-2,0) — ثغرات مفتوحة لأسئلة النهايات والاتصال
   showLegend: boolean;
 }
 
@@ -367,6 +368,24 @@ export const renderFunctionsPlot = (canvas: HTMLCanvasElement, spec: FunctionsPl
         ctx.font = "bold 11.5px 'Space Grotesk', sans-serif";
         ctx.textAlign = "left";
         ctx.fillText(`${label}(${pxVal}, ${pyVal})`, px + 7, py - 7);
+      }
+    }
+    // Open Holes for Limits & Continuity questions (Grade 11 Academic)
+    if (spec.openHoles?.trim()) {
+      const holeRegex = /\(\s*(-?\d*\.?\d+)\s*,\s*(-?\d*\.?\d+)\s*\)/g;
+      for (const match of spec.openHoles.matchAll(holeRegex)) {
+        const hx = Number(match[1]);
+        const hy = Number(match[2]);
+        if (!Number.isFinite(hx) || !Number.isFinite(hy)) continue;
+        const px = toPxX(hx);
+        const py = toPxY(hy);
+        ctx.beginPath();
+        ctx.arc(px, py, 5.5, 0, Math.PI * 2);
+        ctx.fillStyle = "#ffffff";
+        ctx.fill();
+        ctx.strokeStyle = "#e05d44";
+        ctx.lineWidth = 2.4;
+        ctx.stroke();
       }
     }
   } catch {

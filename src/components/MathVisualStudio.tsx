@@ -20,7 +20,6 @@ import {
 } from "@/utils/mathCanvasRenderers";
 import {
   renderBusinessTool,
-  renderComplexPlane,
   renderCurriculum2D,
   renderRelated3D,
   renderVector3D,
@@ -28,6 +27,17 @@ import {
   type Curriculum2DKind,
   type Related3DKind,
 } from "@/utils/mathCurriculumRenderers";
+import {
+  renderBinomialDist,
+  renderBinPacking,
+  renderComplexLoci,
+  renderExtraTextbookShape,
+  renderGraphTheory,
+  renderScatterRegression,
+  renderTimeSeries,
+  type ComplexLocusMode,
+  type ExtraTextbookShapeKind,
+} from "@/utils/mathAdvancedTextbookRenderers";
 import { IconCheckCircle, IconPlus, IconTrash } from "@/components/Icons";
 
 export type StudioModule =
@@ -39,9 +49,16 @@ export type StudioModule =
   | "business"
   | "algebra";
 
-type Combined2DKind = Shape2DKind | Curriculum2DKind;
-type Combined3DKind = Shape3DKind | Related3DKind;
-type BusinessSubTab = BusinessToolKind | "bar-chart";
+type Combined2DKind = Shape2DKind | Curriculum2DKind | "fence-wall" | "norman-window";
+type Combined3DKind = Shape3DKind | Related3DKind | "perpendicular-cars" | "concentric-ripples";
+type BusinessSubTab =
+  | BusinessToolKind
+  | "graph-theory"
+  | "bin-packing"
+  | "scatter"
+  | "time-series"
+  | "binomial"
+  | "bar-chart";
 type AlgebraSubTab = "sign-chart" | "number-line" | "vectors-2d" | "vectors-3d" | "complex";
 
 const CURRICULUM_2D_KINDS = new Set<string>([
@@ -55,6 +72,8 @@ const CURRICULUM_2D_KINDS = new Set<string>([
   "conic-hyperbola",
 ]);
 
+const EXTRA_TEXTBOOK_2D_KINDS = new Set<string>(["fence-wall", "norman-window"]);
+const EXTRA_TEXTBOOK_3D_KINDS = new Set<string>(["perpendicular-cars", "concentric-ripples"]);
 const RELATED_3D_KINDS = new Set<string>([
   "conical-tank",
   "sliding-ladder",
@@ -135,6 +154,7 @@ const MathVisualStudio = ({
   const [hAsymptotes, setHAsymptotes] = useState("");
   const [tangentX, setTangentX] = useState("");
   const [customPoints, setCustomPoints] = useState("");
+  const [openHoles, setOpenHoles] = useState("");
   const [showLegend, setShowLegend] = useState(true);
   const [activeSymbolGroup, setActiveSymbolGroup] = useState(SYMBOL_GROUPS[0].label);
   const [isMathKeyboardOpen, setIsMathKeyboardOpen] = useState(false);
@@ -188,8 +208,36 @@ const MathVisualStudio = ({
   const [geo3ShowMetrics, setGeo3ShowMetrics] = useState(false);
   const [geo3ShowAxis, setGeo3ShowAxis] = useState(true);
 
-  // 6. Business Math & Statistics
-  const [bizKind, setBizKind] = useState<BusinessSubTab>("linear-programming");
+  // 6. Business Math, Algorithms, Graphs & Statistics
+  const [bizKind, setBizKind] = useState<BusinessSubTab>("graph-theory");
+  const [gtVertices, setGtVertices] = useState("A, B, C, D, E");
+  const [gtEdges, setGtEdges] = useState("A-B:4, B-C:7, C-D:3, D-E:5, E-A:6, A-C:8, B-D:2");
+  const [gtLayout, setGtLayout] = useState<"circle" | "bipartite" | "tree">("circle");
+  const [gtShowDegrees, setGtShowDegrees] = useState(true);
+  const [gtShowWeights, setGtShowWeights] = useState(true);
+
+  const [bpCapacity, setBpCapacity] = useState("10");
+  const [bpItems, setBpItems] = useState("6, 4, 5, 3, 7, 2, 4");
+  const [bpAlgo, setBpAlgo] = useState<"first-fit" | "first-fit-decreasing">("first-fit-decreasing");
+  const [bpShowRem, setBpShowRem] = useState(true);
+
+  const [scPtsText, setScPtsText] = useState("1,2; 2,3.5; 3,5; 4,6.2; 5,8; 6,9.5");
+  const [scShowReg, setScShowReg] = useState(true);
+  const [scShowEqR, setScShowEqR] = useState(true);
+
+  const [tsTitle, setTsTitle] = useState("المبيعات الفصلية والأوساط المتحركة");
+  const [tsLabels, setTsLabels] = useState("ر1, ر2, ر3, ر4, ر5, ر6, ر7, ر8");
+  const [tsValues, setTsValues] = useState("12, 18, 15, 22, 16, 24, 20, 28");
+  const [tsWindow, setTsWindow] = useState("3");
+  const [tsShowTrend, setTsShowTrend] = useState(true);
+
+  const [binKind, setBinKind] = useState<"binomial" | "geometric">("binomial");
+  const [binN, setBinN] = useState("10");
+  const [binP, setBinP] = useState("0.4");
+  const [binHiMin, setBinHiMin] = useState("3");
+  const [binHiMax, setBinHiMax] = useState("6");
+  const [binShowStats, setBinShowStats] = useState(true);
+
   const [lpConstraints, setLpConstraints] = useState("1,1,8; 2,1,12");
   const [lpShowCorners, setLpShowCorners] = useState(true);
   const [beFixed, setBeFixed] = useState("1200");
@@ -201,6 +249,7 @@ const MathVisualStudio = ({
   const [normA, setNormA] = useState("-1");
   const [normB, setNormB] = useState("1.5");
   const [normShowProb, setNormShowProb] = useState(false);
+  const [normShowEmpirical, setNormShowEmpirical] = useState(false);
   const [vennLabelA, setVennLabelA] = useState("A");
   const [vennLabelB, setVennLabelB] = useState("B");
   const [vennOnlyA, setVennOnlyA] = useState("0.30");
@@ -213,8 +262,8 @@ const MathVisualStudio = ({
   const [barLabels, setBarLabels] = useState("60-69, 70-79, 80-89, 90-100");
   const [barValues, setBarValues] = useState("5, 12, 18, 9");
 
-  // 7. Algebra, Sign Charts, Vectors (2D/3D) & Complex Numbers
-  const [algKind, setAlgKind] = useState<AlgebraSubTab>("sign-chart");
+  // 7. Algebra, Sign Charts, Vectors (2D/3D) & Complex Loci
+  const [algKind, setAlgKind] = useState<AlgebraSubTab>("complex");
   const [scLabel, setScLabel] = useState("f'(x)");
   const [scPoints, setScPoints] = useState("-2, 1, 4");
   const [scSigns, setScSigns] = useState("+, -, +, +");
@@ -230,12 +279,21 @@ const MathVisualStudio = ({
   const [v3x, setV3x] = useState("3");
   const [v3y, setV3y] = useState("4");
   const [v3z, setV3z] = useState("5");
+  const [v3ShowSecond, setV3ShowSecond] = useState(true);
+  const [u3x, setU3x] = useState("-2");
+  const [u3y, setU3y] = useState("3");
+  const [u3z, setU3z] = useState("2");
   const [v3Label, setV3Label] = useState("v");
-  const [cplxRe, setCplxRe] = useState("3");
-  const [cplxIm, setCplxIm] = useState("4");
-  const [cplxRadius, setCplxRadius] = useState("2");
-  const [cplxShowLocus, setCplxShowLocus] = useState(true);
-  const [cplxShowConj, setCplxShowConj] = useState(true);
+
+  const [cplxMode, setCplxMode] = useState<ComplexLocusMode>("circle");
+  const [cplxRe1, setCplxRe1] = useState("2");
+  const [cplxIm1, setCplxIm1] = useState("1");
+  const [cplxRe2, setCplxRe2] = useState("-2");
+  const [cplxIm2, setCplxIm2] = useState("3");
+  const [cplxRadius, setCplxRadius] = useState("3");
+  const [cplxAng1, setCplxAng1] = useState("30");
+  const [cplxAng2, setCplxAng2] = useState("120");
+  const [cplxShade, setCplxShade] = useState(true);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const mathContainerRef = useRef<HTMLDivElement | null>(null);
@@ -265,7 +323,6 @@ const MathVisualStudio = ({
     };
   }, [isMathKeyboardOpen, activeModule]);
 
-  // حراسة شاملة (try/catch) تمنع أي انهيار في الواجهة أثناء كتابة تعبير غير مكتمل مثل x^ أو sin(
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -283,6 +340,7 @@ const MathVisualStudio = ({
           hAsymptotes,
           tangentX,
           customPoints,
+          openHoles,
           showLegend,
         });
         if (err) setError(err);
@@ -318,7 +376,17 @@ const MathVisualStudio = ({
         setRevStats({ vol: res.volume, overPi: res.volumeOverPi });
         if (res.error) setError(res.error);
       } else if (activeModule === "geo2d") {
-        if (CURRICULUM_2D_KINDS.has(geo2Kind)) {
+        if (EXTRA_TEXTBOOK_2D_KINDS.has(geo2Kind)) {
+          renderExtraTextbookShape(canvas, {
+            kind: geo2Kind as ExtraTextbookShapeKind,
+            p1: Number(geo2A) || 10,
+            p2: Number(geo2B) || 6,
+            label1: geo2LabelA,
+            label2: geo2LabelB,
+            label3: geo2LabelC,
+            showFormula: geo2ShowFormulas,
+          });
+        } else if (CURRICULUM_2D_KINDS.has(geo2Kind)) {
           renderCurriculum2D(canvas, {
             kind: geo2Kind as Curriculum2DKind,
             param1: Number(geo2A) || 6,
@@ -343,7 +411,17 @@ const MathVisualStudio = ({
           });
         }
       } else if (activeModule === "geo3d") {
-        if (RELATED_3D_KINDS.has(geo3Kind)) {
+        if (EXTRA_TEXTBOOK_3D_KINDS.has(geo3Kind)) {
+          renderExtraTextbookShape(canvas, {
+            kind: geo3Kind as ExtraTextbookShapeKind,
+            p1: Number(geo3D1) || 6,
+            p2: Number(geo3D2) || 8,
+            label1: geo3Label1,
+            label2: geo3Label2,
+            label3: geo3Label3,
+            showFormula: geo3ShowMetrics,
+          });
+        } else if (RELATED_3D_KINDS.has(geo3Kind)) {
           renderRelated3D(canvas, {
             kind: geo3Kind as Related3DKind,
             dim1: Number(geo3D1) || 6,
@@ -368,7 +446,52 @@ const MathVisualStudio = ({
           });
         }
       } else if (activeModule === "business") {
-        if (bizKind === "bar-chart") {
+        if (bizKind === "graph-theory") {
+          const err = renderGraphTheory(canvas, {
+            verticesText: gtVertices,
+            edgesText: gtEdges,
+            layout: gtLayout,
+            showDegrees: gtShowDegrees,
+            showWeights: gtShowWeights,
+          });
+          if (err) setError(err);
+        } else if (bizKind === "bin-packing") {
+          const err = renderBinPacking(canvas, {
+            binCapacity: Number(bpCapacity) || 10,
+            itemsText: bpItems,
+            algorithm: bpAlgo,
+            showRemaining: bpShowRem,
+          });
+          if (err) setError(err);
+        } else if (bizKind === "scatter") {
+          const err = renderScatterRegression(canvas, {
+            pointsText: scPtsText,
+            xLabel: "x",
+            yLabel: "y",
+            showRegressionLine: scShowReg,
+            showEquationAndR: scShowEqR,
+          });
+          if (err) setError(err);
+        } else if (bizKind === "time-series") {
+          const err = renderTimeSeries(canvas, {
+            labelsText: tsLabels,
+            valuesText: tsValues,
+            movingWindow: Number(tsWindow) || 0,
+            showTrendLine: tsShowTrend,
+            title: tsTitle,
+          });
+          if (err) setError(err);
+        } else if (bizKind === "binomial") {
+          const err = renderBinomialDist(canvas, {
+            distKind: binKind,
+            n: Number(binN) || 10,
+            p: Number(binP) || 0.4,
+            highlightMin: Number(binHiMin) || 0,
+            highlightMax: Number(binHiMax) || 0,
+            showStats: binShowStats,
+          });
+          if (err) setError(err);
+        } else if (bizKind === "bar-chart") {
           const err = renderExtraMathTool(canvas, {
             kind: "bar-chart",
             nlMin: -6,
@@ -402,6 +525,7 @@ const MathVisualStudio = ({
             normA: Number(normA),
             normB: Number(normB),
             normShowProb,
+            normShowEmpirical,
             vennLabelA,
             vennLabelB,
             vennOnlyA,
@@ -420,14 +544,22 @@ const MathVisualStudio = ({
             vy: Number(v3y) || 0,
             vz: Number(v3z) || 0,
             label: v3Label,
+            showSecond: v3ShowSecond,
+            ux: Number(u3x) || 0,
+            uy: Number(u3y) || 0,
+            uz: Number(u3z) || 0,
           });
         } else if (algKind === "complex") {
-          renderComplexPlane(canvas, {
-            re: Number(cplxRe) || 0,
-            im: Number(cplxIm) || 0,
-            locusRadius: Number(cplxRadius) || 2,
-            showLocusCircle: cplxShowLocus,
-            showConjugate: cplxShowConj,
+          renderComplexLoci(canvas, {
+            mode: cplxMode,
+            re1: Number(cplxRe1) || 0,
+            im1: Number(cplxIm1) || 0,
+            re2: Number(cplxRe2) || 0,
+            im2: Number(cplxIm2) || 0,
+            radius: Math.max(0.5, Number(cplxRadius) || 2),
+            angleDeg1: Number(cplxAng1) || 45,
+            angleDeg2: Number(cplxAng2) || 120,
+            shadeRegion: cplxShade,
           });
         } else {
           const err = renderExtraMathTool(canvas, {
@@ -465,6 +597,7 @@ const MathVisualStudio = ({
     hAsymptotes,
     tangentX,
     customPoints,
+    openHoles,
     showLegend,
     areaF,
     areaG,
@@ -506,6 +639,29 @@ const MathVisualStudio = ({
     geo3ShowMetrics,
     geo3ShowAxis,
     bizKind,
+    gtVertices,
+    gtEdges,
+    gtLayout,
+    gtShowDegrees,
+    gtShowWeights,
+    bpCapacity,
+    bpItems,
+    bpAlgo,
+    bpShowRem,
+    scPtsText,
+    scShowReg,
+    scShowEqR,
+    tsTitle,
+    tsLabels,
+    tsValues,
+    tsWindow,
+    tsShowTrend,
+    binKind,
+    binN,
+    binP,
+    binHiMin,
+    binHiMax,
+    binShowStats,
     lpConstraints,
     lpShowCorners,
     beFixed,
@@ -517,6 +673,7 @@ const MathVisualStudio = ({
     normA,
     normB,
     normShowProb,
+    normShowEmpirical,
     vennLabelA,
     vennLabelB,
     vennOnlyA,
@@ -544,12 +701,20 @@ const MathVisualStudio = ({
     v3x,
     v3y,
     v3z,
+    v3ShowSecond,
+    u3x,
+    u3y,
+    u3z,
     v3Label,
-    cplxRe,
-    cplxIm,
+    cplxMode,
+    cplxRe1,
+    cplxIm1,
+    cplxRe2,
+    cplxIm2,
     cplxRadius,
-    cplxShowLocus,
-    cplxShowConj,
+    cplxAng1,
+    cplxAng2,
+    cplxShade,
   ]);
 
   const updatePiece = (key: string, patch: Partial<FunctionPieceSpec>) => {
@@ -581,7 +746,7 @@ const MathVisualStudio = ({
           className={activeModule === "functions" ? "math-studio-tab active" : "math-studio-tab"}
           onClick={() => setActiveModule("functions")}
         >
-          الاقترانات والمنحنيات
+          الاقترانات والنهايات
         </button>
         <button
           type="button"
@@ -626,7 +791,7 @@ const MathVisualStudio = ({
           className={activeModule === "business" ? "math-studio-tab active" : "math-studio-tab"}
           onClick={() => setActiveModule("business")}
         >
-          رياضيات الأعمال والإحصاء
+          الأعمال والمخططات والإحصاء
         </button>
         <button
           type="button"
@@ -635,17 +800,34 @@ const MathVisualStudio = ({
           className={activeModule === "algebra" ? "math-studio-tab active" : "math-studio-tab"}
           onClick={() => setActiveModule("algebra")}
         >
-          إشارة / متجهات 3D / مركبة
+          إشارة / متجهات 3D / المحل المركب
         </button>
       </div>
 
       <div className="math-studio-layout">
         <div className="math-studio-controls">
-          {/* ── 1. FUNCTIONS ── */}
+          {/* ── 1. FUNCTIONS & LIMITS ── */}
           {activeModule === "functions" && (
             <>
               <div className="studio-presets-row">
-                <span className="math-inline-label">قوالب المنهج:</span>
+                <span className="math-inline-label">قوالب الكتب:</span>
+                <button
+                  type="button"
+                  className="btn-secondary btn-sm"
+                  onClick={() => {
+                    setPieces([
+                      { key: crypto.randomUUID(), expression: "x + 2", domainMin: "-6", domainMax: "1", minClosed: true, maxClosed: false },
+                      { key: crypto.randomUUID(), expression: "x^2 - 1", domainMin: "1", domainMax: "5", minClosed: false, maxClosed: true },
+                    ]);
+                    setOpenHoles("(1, 3)");
+                    setCustomPoints("P(1, 2)");
+                    setVAsymptotes("");
+                    setHAsymptotes("");
+                    setTangentX("");
+                  }}
+                >
+                  حادي عشر: نهايات واتصال (قفزة وثغرة)
+                </button>
                 <button
                   type="button"
                   className="btn-secondary btn-sm"
@@ -658,6 +840,7 @@ const MathVisualStudio = ({
                     setVAsymptotes("");
                     setHAsymptotes("");
                     setTangentX("1");
+                    setOpenHoles("");
                     setCustomPoints("A(-1, 2); B(1, -2)");
                   }}
                 >
@@ -667,30 +850,15 @@ const MathVisualStudio = ({
                   type="button"
                   className="btn-secondary btn-sm"
                   onClick={() => {
-                    setPieces([
-                      { key: crypto.randomUUID(), expression: "x + 2", domainMin: "-6", domainMax: "1", minClosed: true, maxClosed: false },
-                      { key: crypto.randomUUID(), expression: "x^2", domainMin: "1", domainMax: "5", minClosed: true, maxClosed: true },
-                    ]);
-                    setVAsymptotes("");
-                    setHAsymptotes("");
-                    setTangentX("");
-                    setCustomPoints("");
-                  }}
-                >
-                  حادي عشر: متشعّب
-                </button>
-                <button
-                  type="button"
-                  className="btn-secondary btn-sm"
-                  onClick={() => {
                     setPieces([createPiece("(2x + 1)/(x - 1)")]);
                     setVAsymptotes("1");
                     setHAsymptotes("2");
+                    setOpenHoles("");
                     setTangentX("");
                     setCustomPoints("");
                   }}
                 >
-                  حادي عشر: نسبي + تقارب
+                  نسبي + خطوط تقارب
                 </button>
                 <button
                   type="button"
@@ -703,31 +871,20 @@ const MathVisualStudio = ({
                     setYMax("6");
                     setVAsymptotes("0");
                     setHAsymptotes("");
+                    setOpenHoles("");
                     setTangentX("");
                     setCustomPoints("P(0, 1); Q(1, 0)");
                   }}
                 >
-                  أعمال/متقدم: أسي ولوغاريتمي
+                  أسي ولوغاريتمي
                 </button>
               </div>
 
               <div className="graph-bounds">
-                <label className="field">
-                  <span>x من</span>
-                  <input value={xMin} onChange={(e) => setXMin(e.target.value)} dir="ltr" />
-                </label>
-                <label className="field">
-                  <span>x إلى</span>
-                  <input value={xMax} onChange={(e) => setXMax(e.target.value)} dir="ltr" />
-                </label>
-                <label className="field">
-                  <span>y من</span>
-                  <input value={yMin} onChange={(e) => setYMin(e.target.value)} dir="ltr" />
-                </label>
-                <label className="field">
-                  <span>y إلى</span>
-                  <input value={yMax} onChange={(e) => setYMax(e.target.value)} dir="ltr" />
-                </label>
+                <label className="field"><span>x من</span><input value={xMin} onChange={(e) => setXMin(e.target.value)} dir="ltr" /></label>
+                <label className="field"><span>x إلى</span><input value={xMax} onChange={(e) => setXMax(e.target.value)} dir="ltr" /></label>
+                <label className="field"><span>y من</span><input value={yMin} onChange={(e) => setYMin(e.target.value)} dir="ltr" /></label>
+                <label className="field"><span>y إلى</span><input value={yMax} onChange={(e) => setYMax(e.target.value)} dir="ltr" /></label>
               </div>
 
               <div className="math-popover-groups">
@@ -781,11 +938,7 @@ const MathVisualStudio = ({
                 <div key={piece.key} className="graph-piece">
                   <label className="field">
                     <span>
-                      <span
-                        className="graph-piece-swatch"
-                        style={{ background: CURVE_COLORS[idx % CURVE_COLORS.length] }}
-                        aria-hidden="true"
-                      />
+                      <span className="graph-piece-swatch" style={{ background: CURVE_COLORS[idx % CURVE_COLORS.length] }} aria-hidden="true" />
                       اقتران f{pieces.length > 1 ? idx + 1 : ""}(x)
                     </span>
                     <input
@@ -797,47 +950,13 @@ const MathVisualStudio = ({
                     />
                   </label>
                   <div className="graph-domain-row">
-                    <label className="field">
-                      <span>مجال من</span>
-                      <input
-                        value={piece.domainMin}
-                        onChange={(e) => updatePiece(piece.key, { domainMin: e.target.value })}
-                        placeholder="تلقائي"
-                        dir="ltr"
-                      />
-                    </label>
-                    <label className="checkbox-field">
-                      <input
-                        type="checkbox"
-                        checked={piece.minClosed}
-                        onChange={(e) => updatePiece(piece.key, { minClosed: e.target.checked })}
-                      />
-                      <span>مغلقة ●</span>
-                    </label>
-                    <label className="field">
-                      <span>إلى</span>
-                      <input
-                        value={piece.domainMax}
-                        onChange={(e) => updatePiece(piece.key, { domainMax: e.target.value })}
-                        placeholder="تلقائي"
-                        dir="ltr"
-                      />
-                    </label>
-                    <label className="checkbox-field">
-                      <input
-                        type="checkbox"
-                        checked={piece.maxClosed}
-                        onChange={(e) => updatePiece(piece.key, { maxClosed: e.target.checked })}
-                      />
-                      <span>مغلقة ●</span>
-                    </label>
+                    <label className="field"><span>مجال من</span><input value={piece.domainMin} onChange={(e) => updatePiece(piece.key, { domainMin: e.target.value })} placeholder="تلقائي" dir="ltr" /></label>
+                    <label className="checkbox-field"><input type="checkbox" checked={piece.minClosed} onChange={(e) => updatePiece(piece.key, { minClosed: e.target.checked })} /><span>مغلقة ●</span></label>
+                    <label className="field"><span>إلى</span><input value={piece.domainMax} onChange={(e) => updatePiece(piece.key, { domainMax: e.target.value })} placeholder="تلقائي" dir="ltr" /></label>
+                    <label className="checkbox-field"><input type="checkbox" checked={piece.maxClosed} onChange={(e) => updatePiece(piece.key, { maxClosed: e.target.checked })} /><span>مغلقة ●</span></label>
                   </div>
                   {pieces.length > 1 && (
-                    <button
-                      type="button"
-                      className="btn-danger btn-sm"
-                      onClick={() => setPieces((prev) => prev.filter((p) => p.key !== piece.key))}
-                    >
+                    <button type="button" className="btn-danger btn-sm" onClick={() => setPieces((prev) => prev.filter((p) => p.key !== piece.key))}>
                       <IconTrash size={13} />
                       <span>حذف الاقتران</span>
                     </button>
@@ -845,33 +964,18 @@ const MathVisualStudio = ({
                 </div>
               ))}
 
-              <button
-                type="button"
-                className="btn-secondary btn-sm"
-                onClick={() => setPieces((prev) => [...prev, createPiece("x")])}
-              >
+              <button type="button" className="btn-secondary btn-sm" onClick={() => setPieces((prev) => [...prev, createPiece("x")])}>
                 <IconPlus size={14} />
                 <span>إضافة اقتران / فرع جديد</span>
               </button>
 
               <div className="form-grid-2">
-                <label className="field">
-                  <span>خطوط تقارب رأسية x =</span>
-                  <input value={vAsymptotes} onChange={(e) => setVAsymptotes(e.target.value)} placeholder="1, -2" dir="ltr" />
-                </label>
-                <label className="field">
-                  <span>خطوط تقارب أفقية y =</span>
-                  <input value={hAsymptotes} onChange={(e) => setHAsymptotes(e.target.value)} placeholder="2" dir="ltr" />
-                </label>
-                <label className="field">
-                  <span>رسم مماس عند x₀ =</span>
-                  <input value={tangentX} onChange={(e) => setTangentX(e.target.value)} placeholder="اختياري" dir="ltr" />
-                </label>
-                <label className="field">
-                  <span>نقاط مميزة مسمّاة</span>
-                  <input value={customPoints} onChange={(e) => setCustomPoints(e.target.value)} placeholder="A(1,2); B(-1,0)" dir="ltr" />
-                </label>
+                <label className="field"><span>خطوط تقارب رأسية x =</span><input value={vAsymptotes} onChange={(e) => setVAsymptotes(e.target.value)} placeholder="1, -2" dir="ltr" /></label>
+                <label className="field"><span>خطوط تقارب أفقية y =</span><input value={hAsymptotes} onChange={(e) => setHAsymptotes(e.target.value)} placeholder="2" dir="ltr" /></label>
+                <label className="field"><span>مماس عند x₀ =</span><input value={tangentX} onChange={(e) => setTangentX(e.target.value)} placeholder="اختياري" dir="ltr" /></label>
+                <label className="field"><span>ثغرات مفتوحة ○ (للنهايات)</span><input value={openHoles} onChange={(e) => setOpenHoles(e.target.value)} placeholder="(1,3); (-2,0)" dir="ltr" /></label>
               </div>
+              <label className="field"><span>نقاط ممتلئة مسمّاة ●</span><input value={customPoints} onChange={(e) => setCustomPoints(e.target.value)} placeholder="A(1,2); B(-1,0)" dir="ltr" /></label>
 
               <label className="checkbox-field">
                 <input type="checkbox" checked={showLegend} onChange={(e) => setShowLegend(e.target.checked)} />
@@ -884,7 +988,7 @@ const MathVisualStudio = ({
           {activeModule === "area" && (
             <>
               <div className="studio-presets-row">
-                <span className="math-inline-label">قوالب التكامل (متقدم ف2):</span>
+                <span className="math-inline-label">قوالب التكامل (حادي عشر ف2 ومتقدم ف2):</span>
                 <button
                   type="button"
                   className="btn-secondary btn-sm"
@@ -900,7 +1004,7 @@ const MathVisualStudio = ({
                     setRiemannMode("none");
                   }}
                 >
-                  تحت منحنى تربيعي
+                  حادي عشر: كثير حدود مع محور x
                 </button>
                 <button
                   type="button"
@@ -917,7 +1021,7 @@ const MathVisualStudio = ({
                     setRiemannMode("none");
                   }}
                 >
-                  بين منحنيين (توجيهي)
+                  متقدم: بين منحنيين
                 </button>
                 <button
                   type="button"
@@ -957,22 +1061,10 @@ const MathVisualStudio = ({
               </div>
 
               <div className="form-grid-2">
-                <label className="field">
-                  <span>الاقتران العلوي f(x)</span>
-                  <input value={areaF} onChange={(e) => setAreaF(e.target.value)} dir="ltr" />
-                </label>
-                <label className="field">
-                  <span>الاقتران السفلي g(x) (0 لمحور x)</span>
-                  <input value={areaG} onChange={(e) => setAreaG(e.target.value)} dir="ltr" />
-                </label>
-                <label className="field">
-                  <span>الحد السفلي للتكامل a</span>
-                  <input value={areaA} onChange={(e) => setAreaA(e.target.value)} dir="ltr" />
-                </label>
-                <label className="field">
-                  <span>الحد العلوي للتكامل b</span>
-                  <input value={areaB} onChange={(e) => setAreaB(e.target.value)} dir="ltr" />
-                </label>
+                <label className="field"><span>الاقتران العلوي f(x)</span><input value={areaF} onChange={(e) => setAreaF(e.target.value)} dir="ltr" /></label>
+                <label className="field"><span>الاقتران السفلي g(x) (0 لمحور x)</span><input value={areaG} onChange={(e) => setAreaG(e.target.value)} dir="ltr" /></label>
+                <label className="field"><span>الحد السفلي للتكامل a</span><input value={areaA} onChange={(e) => setAreaA(e.target.value)} dir="ltr" /></label>
+                <label className="field"><span>الحد العلوي للتكامل b</span><input value={areaB} onChange={(e) => setAreaB(e.target.value)} dir="ltr" /></label>
               </div>
 
               <div className="graph-bounds">
@@ -994,10 +1086,7 @@ const MathVisualStudio = ({
                   </select>
                 </label>
                 {riemannMode !== "none" && (
-                  <label className="field">
-                    <span>عدد الفترات الجزئية n</span>
-                    <input type="number" min={2} max={30} value={riemannN} onChange={(e) => setRiemannN(e.target.value)} dir="ltr" />
-                  </label>
+                  <label className="field"><span>عدد الفترات الجزئية n</span><input type="number" min={2} max={30} value={riemannN} onChange={(e) => setRiemannN(e.target.value)} dir="ltr" /></label>
                 )}
               </div>
 
@@ -1017,85 +1106,17 @@ const MathVisualStudio = ({
           {activeModule === "revolution" && (
             <>
               <div className="studio-presets-row">
-                <span className="math-inline-label">قوالب الحجوم (متقدم ف2):</span>
-                <button
-                  type="button"
-                  className="btn-secondary btn-sm"
-                  onClick={() => {
-                    setRevOuter("sqrt(x)");
-                    setRevInner("");
-                    setRevA("0");
-                    setRevB("4");
-                    setRevAxis("x");
-                  }}
-                >
-                  أقراص (√x حول x)
-                </button>
-                <button
-                  type="button"
-                  className="btn-secondary btn-sm"
-                  onClick={() => {
-                    setRevOuter("sqrt(x)");
-                    setRevInner("x^2");
-                    setRevA("0");
-                    setRevB("1");
-                    setRevAxis("x");
-                  }}
-                >
-                  حلقات (√x و x²)
-                </button>
-                <button
-                  type="button"
-                  className="btn-secondary btn-sm"
-                  onClick={() => {
-                    setRevOuter("sqrt(9 - x^2)");
-                    setRevInner("");
-                    setRevA("-3");
-                    setRevB("3");
-                    setRevAxis("x");
-                  }}
-                >
-                  دوران نصف دائرة (كرة)
-                </button>
-                <button
-                  type="button"
-                  className="btn-secondary btn-sm"
-                  onClick={() => {
-                    setRevOuter("x^2 + 1");
-                    setRevInner("1");
-                    setRevA("0");
-                    setRevB("2");
-                    setRevAxis("y=k");
-                    setRevAxisK("1");
-                  }}
-                >
-                  حول مستقيم y = 1
-                </button>
-                <button
-                  type="button"
-                  className="btn-secondary btn-sm"
-                  onClick={() => {
-                    setRevOuter("4 - x^2");
-                    setRevInner("0");
-                    setRevA("0");
-                    setRevB("2");
-                    setRevAxis("x=k");
-                    setRevAxisK("-1");
-                  }}
-                >
-                  حول مستقيم x = -1
-                </button>
+                <span className="math-inline-label">قوالب الحجوم (حادي عشر ف2 ومتقدم ف2):</span>
+                <button type="button" className="btn-secondary btn-sm" onClick={() => { setRevOuter("sqrt(x)"); setRevInner(""); setRevA("0"); setRevB("4"); setRevAxis("x"); }}>أقراص (√x حول x)</button>
+                <button type="button" className="btn-secondary btn-sm" onClick={() => { setRevOuter("sqrt(x)"); setRevInner("x^2"); setRevA("0"); setRevB("1"); setRevAxis("x"); }}>حلقات (√x و x²)</button>
+                <button type="button" className="btn-secondary btn-sm" onClick={() => { setRevOuter("sqrt(9 - x^2)"); setRevInner(""); setRevA("-3"); setRevB("3"); setRevAxis("x"); }}>نصف دائرة (كرة)</button>
+                <button type="button" className="btn-secondary btn-sm" onClick={() => { setRevOuter("x^2 + 1"); setRevInner("1"); setRevA("0"); setRevB("2"); setRevAxis("y=k"); setRevAxisK("1"); }}>حول y = 1</button>
+                <button type="button" className="btn-secondary btn-sm" onClick={() => { setRevOuter("4 - x^2"); setRevInner("0"); setRevA("0"); setRevB("2"); setRevAxis("x=k"); setRevAxisK("-1"); }}>حول x = -1</button>
               </div>
 
               <div className="form-grid-2">
-                <label className="field">
-                  <span>الاقتران الخارجي R(x)</span>
-                  <input value={revOuter} onChange={(e) => setRevOuter(e.target.value)} dir="ltr" />
-                </label>
-                <label className="field">
-                  <span>الاقتران الداخلي r(x) (اختياري للحلقات)</span>
-                  <input value={revInner} onChange={(e) => setRevInner(e.target.value)} placeholder="فارغ لطريقة الأقراص" dir="ltr" />
-                </label>
+                <label className="field"><span>الاقتران الخارجي R(x)</span><input value={revOuter} onChange={(e) => setRevOuter(e.target.value)} dir="ltr" /></label>
+                <label className="field"><span>الاقتران الداخلي r(x) (اختياري)</span><input value={revInner} onChange={(e) => setRevInner(e.target.value)} placeholder="فارغ للأقراص" dir="ltr" /></label>
                 <label className="field"><span>من a</span><input value={revA} onChange={(e) => setRevA(e.target.value)} dir="ltr" /></label>
                 <label className="field"><span>إلى b</span><input value={revB} onChange={(e) => setRevB(e.target.value)} dir="ltr" /></label>
               </div>
@@ -1111,46 +1132,24 @@ const MathVisualStudio = ({
                   </select>
                 </label>
                 {(revAxis === "y=k" || revAxis === "x=k") && (
-                  <label className="field">
-                    <span>قيمة المستقيم k</span>
-                    <input value={revAxisK} onChange={(e) => setRevAxisK(e.target.value)} dir="ltr" />
-                  </label>
+                  <label className="field"><span>قيمة المستقيم k</span><input value={revAxisK} onChange={(e) => setRevAxisK(e.target.value)} dir="ltr" /></label>
                 )}
               </div>
 
               <div className="form-grid-2">
-                <label className="field">
-                  <span>زاوية المنظور الثلاثي ({revTilt}°)</span>
-                  <input type="range" min={12} max={38} value={revTilt} onChange={(e) => setRevTilt(Number(e.target.value))} />
-                </label>
+                <label className="field"><span>زاوية المنظور ({revTilt}°)</span><input type="range" min={12} max={38} value={revTilt} onChange={(e) => setRevTilt(Number(e.target.value))} /></label>
                 {revAxis !== "y" && revAxis !== "x=k" && revShowSlice && (
-                  <label className="field">
-                    <span>موضع القرص/الحلقة النموذجية</span>
-                    <input
-                      type="range"
-                      min={15}
-                      max={85}
-                      value={Math.round(revSliceT * 100)}
-                      onChange={(e) => setRevSliceT(Number(e.target.value) / 100)}
-                    />
-                  </label>
+                  <label className="field"><span>موضع الشريحة النموذجية</span><input type="range" min={15} max={85} value={Math.round(revSliceT * 100)} onChange={(e) => setRevSliceT(Number(e.target.value) / 100)} /></label>
                 )}
               </div>
 
               <div className="form-actions-row">
-                <label className="checkbox-field">
-                  <input type="checkbox" checked={revShowSlice} onChange={(e) => setRevShowSlice(e.target.checked)} />
-                  <span>إبراز شريحة القرص / الحلقة</span>
-                </label>
-                <label className="checkbox-field">
-                  <input type="checkbox" checked={revShowVolume} onChange={(e) => setRevShowVolume(e.target.checked)} />
-                  <span>إظهار قيمة الحجم على الرسم</span>
-                </label>
+                <label className="checkbox-field"><input type="checkbox" checked={revShowSlice} onChange={(e) => setRevShowSlice(e.target.checked)} /><span>إبراز الشريحة</span></label>
+                <label className="checkbox-field"><input type="checkbox" checked={revShowVolume} onChange={(e) => setRevShowVolume(e.target.checked)} /><span>إظهار الحجم على الرسم</span></label>
               </div>
 
               <p className="linked-student-context">
-                الحجم المحسوب لك: <strong dir="ltr">V = {revStats.overPi.toFixed(2)}π</strong> ≈{" "}
-                <strong dir="ltr">{revStats.vol.toFixed(2)}</strong> وحدة مكعبة
+                الحجم المحسوب لك: <strong dir="ltr">V = {revStats.overPi.toFixed(2)}π</strong> ≈ <strong dir="ltr">{revStats.vol.toFixed(2)}</strong>
               </p>
             </>
           )}
@@ -1159,28 +1158,30 @@ const MathVisualStudio = ({
           {activeModule === "geo2d" && (
             <>
               <label className="field">
-                <span>اختر الشكل (هندسة 2D / الدائرة / القطوع المخروطية / القيم القصوى)</span>
+                <span>اختر الشكل (هندسة 2D / الدائرة / القيم القصوى / القطوع المخروطية)</span>
                 <select value={geo2Kind} onChange={(e) => setGeo2Kind(e.target.value as Combined2DKind)}>
+                  <optgroup label="تطبيقات القيم القصوى (حادي عشر ف1 ومتقدم ف1)">
+                    <option value="inscribed-rect">مستطيل محصور داخل نصف دائرة</option>
+                    <option value="open-box-net">مخطط قص مربعات x لصنع صندوق مفتوح</option>
+                    <option value="fence-wall">سياج مستطيل بجانب حائط / نهر (3 أضلاع)</option>
+                    <option value="norman-window">نافذة نورمان (مستطيل تعلوه نصف دائرة)</option>
+                  </optgroup>
                   <optgroup label="الهندسة والمثلثات الأساسية">
-                    <option value="right-triangle">مثلث قائم الزاوية (فيثاغورس والنسب المثلثية)</option>
+                    <option value="right-triangle">مثلث قائم الزاوية (فيثاغورس والمثلثات)</option>
                     <option value="triangle">مثلث عام مع الارتفاع</option>
-                    <option value="elevation-angle">زاوية الارتفاع والانخفاض (الحادي عشر / المتقدم)</option>
+                    <option value="elevation-angle">زاوية الارتفاع والانخفاض (مثال الصاروخ ص137)</option>
                     <option value="unit-circle">دائرة الوحدة والزاوية في الوضع القياسي θ</option>
                     <option value="rectangle">مستطيل / مربع مع القطر</option>
                     <option value="parallelogram">متوازي أضلاع / معيّن مع الارتفاع</option>
                     <option value="trapezoid">شبه منحرف</option>
-                    <option value="polygon">مضلع منتظم (خماسي / سداسي / ثماني)</option>
+                    <option value="polygon">مضلع منتظم</option>
                   </optgroup>
                   <optgroup label="نظريات الدائرة (الحادي عشر الأكاديمي)">
                     <option value="circle-sector">دائرة وقطاع دائري ومماس</option>
                     <option value="inscribed-angle">الزاوية المركزية والمحيطية (2θ و θ)</option>
                     <option value="two-tangents">مماسان من نقطة خارجية للدائرة</option>
                   </optgroup>
-                  <optgroup label="تطبيقات القيم القصوى (المتقدم ف1)">
-                    <option value="inscribed-rect">مستطيل محصور داخل نصف دائرة (قيم قصوى)</option>
-                    <option value="open-box-net">مخطط قص مربعات x لصنع صندوق مفتوح (قيم قصوى)</option>
-                  </optgroup>
-                  <optgroup label="القطوع المخروطية (الحادي عشر الأكاديمي)">
+                  <optgroup label="القطوع المخروطية">
                     <option value="conic-parabola">القطع المكافئ (مع البؤرة والدليل)</option>
                     <option value="conic-ellipse">القطع الناقص (مع البؤرتين والرأسين)</option>
                     <option value="conic-hyperbola">القطع الزائد (مع خطي التقارب والبؤرتين)</option>
@@ -1189,62 +1190,22 @@ const MathVisualStudio = ({
               </label>
 
               <div className="form-grid-3">
-                <label className="field">
-                  <span>
-                    {geo2Kind === "inscribed-angle"
-                      ? "الزاوية المركزية (°)"
-                      : geo2Kind === "conic-parabola"
-                        ? "البعد البؤري p"
-                        : "البُعد 1 (a / r / R)"}
-                  </span>
-                  <input type="number" value={geo2A} onChange={(e) => setGeo2A(e.target.value)} dir="ltr" />
-                </label>
-                <label className="field">
-                  <span>البُعد 2 (b / h / W)</span>
-                  <input type="number" value={geo2B} onChange={(e) => setGeo2B(e.target.value)} dir="ltr" />
-                </label>
-                <label className="field">
-                  <span>
-                    {geo2Kind === "polygon"
-                      ? "عدد الأضلاع n"
-                      : geo2Kind === "inscribed-rect"
-                        ? "نسبة العرض %"
-                        : "الزاوية θ / الارتفاع"}
-                  </span>
-                  <input type="number" value={geo2Angle} onChange={(e) => setGeo2Angle(e.target.value)} dir="ltr" />
-                </label>
+                <label className="field"><span>البُعد 1 (a / r / R / الزاوية)</span><input type="number" value={geo2A} onChange={(e) => setGeo2A(e.target.value)} dir="ltr" /></label>
+                <label className="field"><span>البُعد 2 (b / h / W)</span><input type="number" value={geo2B} onChange={(e) => setGeo2B(e.target.value)} dir="ltr" /></label>
+                <label className="field"><span>الزاوية θ / الارتفاع / n</span><input type="number" value={geo2Angle} onChange={(e) => setGeo2Angle(e.target.value)} dir="ltr" /></label>
               </div>
 
               <div className="form-grid-3">
-                <label className="field">
-                  <span>تسمية البُعد 1 (أو رمز مثل 2x)</span>
-                  <input value={geo2LabelA} onChange={(e) => setGeo2LabelA(e.target.value)} dir="ltr" />
-                </label>
-                <label className="field">
-                  <span>تسمية البُعد 2</span>
-                  <input value={geo2LabelB} onChange={(e) => setGeo2LabelB(e.target.value)} dir="ltr" />
-                </label>
-                <label className="field">
-                  <span>تسمية البُعد 3 / المتغير</span>
-                  <input value={geo2LabelC} onChange={(e) => setGeo2LabelC(e.target.value)} dir="ltr" />
-                </label>
+                <label className="field"><span>تسمية البُعد 1 (مثل 2x أو 8 cm)</span><input value={geo2LabelA} onChange={(e) => setGeo2LabelA(e.target.value)} dir="ltr" /></label>
+                <label className="field"><span>تسمية البُعد 2</span><input value={geo2LabelB} onChange={(e) => setGeo2LabelB(e.target.value)} dir="ltr" /></label>
+                <label className="field"><span>تسمية البُعد 3 / المتغير</span><input value={geo2LabelC} onChange={(e) => setGeo2LabelC(e.target.value)} dir="ltr" /></label>
               </div>
 
               <div className="form-actions-row">
-                {!CURRICULUM_2D_KINDS.has(geo2Kind) && (
-                  <label className="checkbox-field">
-                    <input type="checkbox" checked={geo2ShowAux} onChange={(e) => setGeo2ShowAux(e.target.checked)} />
-                    <span>إظهار الخطوط المساعدة (الارتفاع / القطر / المماس)</span>
-                  </label>
+                {!CURRICULUM_2D_KINDS.has(geo2Kind) && !EXTRA_TEXTBOOK_2D_KINDS.has(geo2Kind) && (
+                  <label className="checkbox-field"><input type="checkbox" checked={geo2ShowAux} onChange={(e) => setGeo2ShowAux(e.target.checked)} /><span>إظهار الخطوط المساعدة</span></label>
                 )}
-                <label className="checkbox-field">
-                  <input
-                    type="checkbox"
-                    checked={geo2ShowFormulas}
-                    onChange={(e) => setGeo2ShowFormulas(e.target.checked)}
-                  />
-                  <span>إظهار العلاقة / المساحة المحسوبة على الرسم</span>
-                </label>
+                <label className="checkbox-field"><input type="checkbox" checked={geo2ShowFormulas} onChange={(e) => setGeo2ShowFormulas(e.target.checked)} /><span>إظهار القانون / المساحة على الرسم</span></label>
               </div>
             </>
           )}
@@ -1253,18 +1214,20 @@ const MathVisualStudio = ({
           {activeModule === "geo3d" && (
             <>
               <label className="field">
-                <span>اختر المجسم الثلاثي أو مسألة المعدلات المرتبطة / القيم القصوى</span>
+                <span>اختر المجسم الثلاثي أو مسألة المعدلات المرتبطة (كتاب المتقدم ف1)</span>
                 <select value={geo3Kind} onChange={(e) => setGeo3Kind(e.target.value as Combined3DKind)}>
-                  <optgroup label="المعدلات المرتبطة والقيم القصوى 3D (المتقدم ف1)">
-                    <option value="conical-tank">خزان مخروطي مملوء بالماء (معدلات مرتبطة)</option>
-                    <option value="sliding-ladder">سلّم ينزلق على حائط عمودي (معدلات مرتبطة)</option>
-                    <option value="lamp-shadow">مصباح شارع وظل شخص (تشابه ومعدلات مرتبطة)</option>
+                  <optgroup label="المعدلات المرتبطة والقيم القصوى (2026_MT12_SE1)">
+                    <option value="conical-tank">خزان مخروطي مقلوب مملوء بالماء</option>
+                    <option value="sliding-ladder">سلّم ينزلق على حائط عمودي</option>
+                    <option value="perpendicular-cars">حركة سيارتين نحو تقاطع C (مثال 2 ص136)</option>
+                    <option value="concentric-ripples">موجات دائرية متحدة المركز (مثال 1 ص134)</option>
+                    <option value="lamp-shadow">مصباح شارع وظل شخص (تشابه المثلثات)</option>
                     <option value="cylinder-in-cone">أسطوانة محصورة داخل مخروط (قيم قصوى 3D)</option>
                   </optgroup>
-                  <optgroup label="المجسمات الهندسية ثلاثية الأبعاد (متقدم وحادي عشر)">
+                  <optgroup label="المجسمات الهندسية ثلاثية الأبعاد">
                     <option value="cylinder">أسطوانة دائرية قائمة</option>
                     <option value="cone">مخروط دائري قائم</option>
-                    <option value="sphere">كرة</option>
+                    <option value="sphere">كرة (بالون كروي ص135)</option>
                     <option value="prism">مكعب / متوازي مستطيلات</option>
                     <option value="pyramid">هرم رباعي قائم</option>
                     <option value="triangular-prism">منشور ثلاثي</option>
@@ -1274,149 +1237,161 @@ const MathVisualStudio = ({
               </label>
 
               <div className="form-grid-3">
-                <label className="field">
-                  <span>{geo3Kind === "sliding-ladder" ? "طول السلّم L" : "البُعد 1 (R / الطول)"}</span>
-                  <input type="number" value={geo3D1} onChange={(e) => setGeo3D1(e.target.value)} dir="ltr" />
-                </label>
-                <label className="field">
-                  <span>البُعد 2 (الارتفاع H / h)</span>
-                  <input type="number" value={geo3D2} onChange={(e) => setGeo3D2(e.target.value)} dir="ltr" />
-                </label>
-                <label className="field">
-                  <span>
-                    {geo3Kind === "conical-tank" || geo3Kind === "cylinder-in-cone"
-                      ? "نسبة الامتلاء / الارتفاع %"
-                      : geo3Kind === "sliding-ladder"
-                        ? "زاوية الميل (°)"
-                        : "البُعد 3 (العرض / r)"}
-                  </span>
-                  <input type="number" value={geo3D3} onChange={(e) => setGeo3D3(e.target.value)} dir="ltr" />
-                </label>
+                <label className="field"><span>البُعد 1 (R / L / x)</span><input type="number" value={geo3D1} onChange={(e) => setGeo3D1(e.target.value)} dir="ltr" /></label>
+                <label className="field"><span>البُعد 2 (H / h / y)</span><input type="number" value={geo3D2} onChange={(e) => setGeo3D2(e.target.value)} dir="ltr" /></label>
+                <label className="field"><span>نسبة الامتلاء % / الزاوية / r</span><input type="number" value={geo3D3} onChange={(e) => setGeo3D3(e.target.value)} dir="ltr" /></label>
               </div>
 
               <div className="form-grid-3">
-                <label className="field">
-                  <span>تسمية البُعد 1 (أو رمز مثل R)</span>
-                  <input value={geo3Label1} onChange={(e) => setGeo3Label1(e.target.value)} dir="ltr" />
-                </label>
-                <label className="field">
-                  <span>تسمية البُعد 2</span>
-                  <input value={geo3Label2} onChange={(e) => setGeo3Label2(e.target.value)} dir="ltr" />
-                </label>
-                <label className="field">
-                  <span>تسمية البُعد 3 / المتغير</span>
-                  <input value={geo3Label3} onChange={(e) => setGeo3Label3(e.target.value)} dir="ltr" />
-                </label>
+                <label className="field"><span>تسمية البُعد 1</span><input value={geo3Label1} onChange={(e) => setGeo3Label1(e.target.value)} dir="ltr" /></label>
+                <label className="field"><span>تسمية البُعد 2</span><input value={geo3Label2} onChange={(e) => setGeo3Label2(e.target.value)} dir="ltr" /></label>
+                <label className="field"><span>تسمية البُعد 3 / المتغير</span><input value={geo3Label3} onChange={(e) => setGeo3Label3(e.target.value)} dir="ltr" /></label>
               </div>
 
               <div className="form-actions-row">
-                {!RELATED_3D_KINDS.has(geo3Kind) && (
-                  <label className="checkbox-field">
-                    <input type="checkbox" checked={geo3ShowAxis} onChange={(e) => setGeo3ShowAxis(e.target.checked)} />
-                    <span>إظهار محور الارتفاع / نصف القطر / القطر الفراغي</span>
-                  </label>
+                {!RELATED_3D_KINDS.has(geo3Kind) && !EXTRA_TEXTBOOK_3D_KINDS.has(geo3Kind) && (
+                  <label className="checkbox-field"><input type="checkbox" checked={geo3ShowAxis} onChange={(e) => setGeo3ShowAxis(e.target.checked)} /><span>إظهار المحور / القطر</span></label>
                 )}
-                <label className="checkbox-field">
-                  <input
-                    type="checkbox"
-                    checked={geo3ShowMetrics}
-                    onChange={(e) => setGeo3ShowMetrics(e.target.checked)}
-                  />
-                  <span>إظهار القانون / الحجم المحسوب على الرسم</span>
-                </label>
+                <label className="checkbox-field"><input type="checkbox" checked={geo3ShowMetrics} onChange={(e) => setGeo3ShowMetrics(e.target.checked)} /><span>إظهار القانون / الحجم على الرسم</span></label>
               </div>
             </>
           )}
 
-          {/* ── 6. BUSINESS MATH & STATISTICS ── */}
+          {/* ── 6. BUSINESS MATH, ALGORITHMS, GRAPH THEORY & STATS ── */}
           {activeModule === "business" && (
             <>
               <div className="segmented-control" role="tablist">
-                <button
-                  type="button"
-                  className={bizKind === "linear-programming" ? "segmented-btn active" : "segmented-btn"}
-                  onClick={() => setBizKind("linear-programming")}
-                >
-                  البرمجة الخطية
-                </button>
-                <button
-                  type="button"
-                  className={bizKind === "break-even" ? "segmented-btn active" : "segmented-btn"}
-                  onClick={() => setBizKind("break-even")}
-                >
-                  نقطة التعادل
-                </button>
-                <button
-                  type="button"
-                  className={bizKind === "normal-dist" ? "segmented-btn active" : "segmented-btn"}
-                  onClick={() => setBizKind("normal-dist")}
-                >
-                  التوزيع الطبيعي
-                </button>
-                <button
-                  type="button"
-                  className={bizKind === "venn-diagram" ? "segmented-btn active" : "segmented-btn"}
-                  onClick={() => setBizKind("venn-diagram")}
-                >
-                  مخطط فن
-                </button>
-                <button
-                  type="button"
-                  className={bizKind === "box-plot" ? "segmented-btn active" : "segmented-btn"}
-                  onClick={() => setBizKind("box-plot")}
-                >
-                  الصندوق والعارضتين
-                </button>
-                <button
-                  type="button"
-                  className={bizKind === "bar-chart" ? "segmented-btn active" : "segmented-btn"}
-                  onClick={() => setBizKind("bar-chart")}
-                >
-                  أعمدة بيانية
-                </button>
+                <button type="button" className={bizKind === "graph-theory" ? "segmented-btn active" : "segmented-btn"} onClick={() => setBizKind("graph-theory")}>المخططات وأويلر</button>
+                <button type="button" className={bizKind === "bin-packing" ? "segmented-btn active" : "segmented-btn"} onClick={() => setBizKind("bin-packing")}>تعبئة الصناديق</button>
+                <button type="button" className={bizKind === "linear-programming" ? "segmented-btn active" : "segmented-btn"} onClick={() => setBizKind("linear-programming")}>البرمجة الخطية</button>
+                <button type="button" className={bizKind === "scatter" ? "segmented-btn active" : "segmented-btn"} onClick={() => setBizKind("scatter")}>الانتشار والانحدار</button>
+                <button type="button" className={bizKind === "time-series" ? "segmented-btn active" : "segmented-btn"} onClick={() => setBizKind("time-series")}>السلاسل الزمنية</button>
+                <button type="button" className={bizKind === "binomial" ? "segmented-btn active" : "segmented-btn"} onClick={() => setBizKind("binomial")}>ذو الحدين والهندسي</button>
+                <button type="button" className={bizKind === "normal-dist" ? "segmented-btn active" : "segmented-btn"} onClick={() => setBizKind("normal-dist")}>التوزيع الطبيعي</button>
+                <button type="button" className={bizKind === "break-even" ? "segmented-btn active" : "segmented-btn"} onClick={() => setBizKind("break-even")}>نقطة التعادل</button>
+                <button type="button" className={bizKind === "venn-diagram" ? "segmented-btn active" : "segmented-btn"} onClick={() => setBizKind("venn-diagram")}>مخطط فن</button>
+                <button type="button" className={bizKind === "box-plot" ? "segmented-btn active" : "segmented-btn"} onClick={() => setBizKind("box-plot")}>الصندوق والعارضتين</button>
+                <button type="button" className={bizKind === "bar-chart" ? "segmented-btn active" : "segmented-btn"} onClick={() => setBizKind("bar-chart")}>أعمدة بيانية</button>
               </div>
+
+              {bizKind === "graph-theory" && (
+                <>
+                  <div className="studio-presets-row">
+                    <span className="math-inline-label">قوالب كتاب الأعمال ف1:</span>
+                    <button type="button" className="btn-secondary btn-sm" onClick={() => { setGtVertices("A, B, C, D"); setGtEdges("A-B, B-C, C-D, D-A, A-C, B-D"); setGtLayout("circle"); setGtShowWeights(false); }}>مخطط تام K₄</button>
+                    <button type="button" className="btn-secondary btn-sm" onClick={() => { setGtVertices("A, B, C, X, Y, Z"); setGtEdges("A-X, A-Y, A-Z, B-X, B-Y, B-Z, C-X, C-Y, C-Z"); setGtLayout("bipartite"); setGtShowWeights(false); }}>ثنائي التجزئة K₃,₃</button>
+                    <button type="button" className="btn-secondary btn-sm" onClick={() => { setGtVertices("A, B, C, D, E"); setGtEdges("A-B:4, B-C:7, C-D:3, D-E:5, E-A:6, A-C:8, B-D:2"); setGtLayout("circle"); setGtShowWeights(true); }}>شبكة موزونة</button>
+                    <button type="button" className="btn-secondary btn-sm" onClick={() => { setGtVertices("A, B, C, D, E, F"); setGtEdges("A-B, A-C, B-D, B-E, C-F"); setGtLayout("tree"); setGtShowWeights(false); }}>شجرة (Tree)</button>
+                  </div>
+                  <div className="form-grid-2">
+                    <label className="field"><span>الرؤوس (مفصولة بفاصلة)</span><input value={gtVertices} onChange={(e) => setGtVertices(e.target.value)} dir="ltr" /></label>
+                    <label className="field">
+                      <span>توزيع الرؤوس</span>
+                      <select value={gtLayout} onChange={(e) => setGtLayout(e.target.value as "circle" | "bipartite" | "tree")}>
+                        <option value="circle">دائري (مخطط عام / تام / أويلر)</option>
+                        <option value="bipartite">عمودان (ثنائي التجزئة Bipartite)</option>
+                        <option value="tree">هرمي (شجرة Tree)</option>
+                      </select>
+                    </label>
+                  </div>
+                  <label className="field">
+                    <span>الحواف (مثل A-B أو A-B:5 للوزن أو A-&gt;B للموجّه)</span>
+                    <input value={gtEdges} onChange={(e) => setGtEdges(e.target.value)} dir="ltr" />
+                  </label>
+                  <div className="form-actions-row">
+                    <label className="checkbox-field"><input type="checkbox" checked={gtShowDegrees} onChange={(e) => setGtShowDegrees(e.target.checked)} /><span>إظهار درجة كل رأس</span></label>
+                    <label className="checkbox-field"><input type="checkbox" checked={gtShowWeights} onChange={(e) => setGtShowWeights(e.target.checked)} /><span>إظهار أوزان الحواف</span></label>
+                  </div>
+                </>
+              )}
+
+              {bizKind === "bin-packing" && (
+                <>
+                  <div className="form-grid-2">
+                    <label className="field"><span>سعة الصندوق الواحد</span><input type="number" value={bpCapacity} onChange={(e) => setBpCapacity(e.target.value)} dir="ltr" /></label>
+                    <label className="field">
+                      <span>الخوارزمية (الأعمال ف1)</span>
+                      <select value={bpAlgo} onChange={(e) => setBpAlgo(e.target.value as "first-fit" | "first-fit-decreasing")}>
+                        <option value="first-fit">الملاءمة الأولى (First Fit)</option>
+                        <option value="first-fit-decreasing">الملاءمة الأولى التنازلية (First Fit Decreasing)</option>
+                      </select>
+                    </label>
+                  </div>
+                  <label className="field"><span>أوزان العناصر بالترتيب (مفصولة بفاصلة)</span><input value={bpItems} onChange={(e) => setBpItems(e.target.value)} dir="ltr" /></label>
+                  <label className="checkbox-field"><input type="checkbox" checked={bpShowRem} onChange={(e) => setBpShowRem(e.target.checked)} /><span>إظهار المساحة المتبقية فوق كل صندوق</span></label>
+                </>
+              )}
+
+              {bizKind === "scatter" && (
+                <>
+                  <label className="field"><span>نقاط الانتشار (x,y مفصولة بـ ;) — الأعمال ف2</span><input value={scPtsText} onChange={(e) => setScPtsText(e.target.value)} dir="ltr" /></label>
+                  <div className="form-actions-row">
+                    <label className="checkbox-field"><input type="checkbox" checked={scShowReg} onChange={(e) => setScShowReg(e.target.checked)} /><span>رسم خط الانحدار ذو المربعات الصغرى</span></label>
+                    <label className="checkbox-field"><input type="checkbox" checked={scShowEqR} onChange={(e) => setScShowEqR(e.target.checked)} /><span>إظهار معادلة خط الانحدار ومعامل بيرسون r</span></label>
+                  </div>
+                </>
+              )}
+
+              {bizKind === "time-series" && (
+                <>
+                  <label className="field"><span>عنوان السلسلة الزمنية (الأعمال ف2)</span><input value={tsTitle} onChange={(e) => setTsTitle(e.target.value)} /></label>
+                  <div className="form-grid-2">
+                    <label className="field"><span>الفترات الزمنية</span><input value={tsLabels} onChange={(e) => setTsLabels(e.target.value)} /></label>
+                    <label className="field"><span>القيم</span><input value={tsValues} onChange={(e) => setTsValues(e.target.value)} dir="ltr" /></label>
+                  </div>
+                  <div className="form-grid-2">
+                    <label className="field">
+                      <span>الأوساط المتحركة (Moving Average)</span>
+                      <select value={tsWindow} onChange={(e) => setTsWindow(e.target.value)}>
+                        <option value="0">بدون أوساط متحركة</option>
+                        <option value="3">أوساط متحركة ثلاثية (3 نقاط)</option>
+                        <option value="4">أوساط متحركة رباعية (4 نقاط)</option>
+                      </select>
+                    </label>
+                    <label className="checkbox-field" style={{ alignSelf: "end", paddingBottom: 8 }}>
+                      <input type="checkbox" checked={tsShowTrend} onChange={(e) => setTsShowTrend(e.target.checked)} />
+                      <span>إظهار خط الاتجاه العام</span>
+                    </label>
+                  </div>
+                </>
+              )}
+
+              {bizKind === "binomial" && (
+                <>
+                  <div className="form-grid-3">
+                    <label className="field">
+                      <span>نوع التوزيع</span>
+                      <select value={binKind} onChange={(e) => setBinKind(e.target.value as "binomial" | "geometric")}>
+                        <option value="binomial">ذو الحدين B(n, p)</option>
+                        <option value="geometric">الهندسي Geo(p)</option>
+                      </select>
+                    </label>
+                    <label className="field"><span>n (عدد المحاولات)</span><input type="number" min={2} max={20} value={binN} onChange={(e) => setBinN(e.target.value)} dir="ltr" /></label>
+                    <label className="field"><span>احتمال النجاح p</span><input type="number" step="0.05" min={0.05} max={0.95} value={binP} onChange={(e) => setBinP(e.target.value)} dir="ltr" /></label>
+                  </div>
+                  <div className="form-grid-2">
+                    <label className="field"><span>تظليل الأعمدة من k =</span><input type="number" value={binHiMin} onChange={(e) => setBinHiMin(e.target.value)} dir="ltr" /></label>
+                    <label className="field"><span>إلى k =</span><input type="number" value={binHiMax} onChange={(e) => setBinHiMax(e.target.value)} dir="ltr" /></label>
+                  </div>
+                  <label className="checkbox-field"><input type="checkbox" checked={binShowStats} onChange={(e) => setBinShowStats(e.target.checked)} /><span>إظهار التوقع E(X) والتباين Var(X) والاحتمال المظلل</span></label>
+                </>
+              )}
 
               {bizKind === "linear-programming" && (
                 <>
-                  <label className="field">
-                    <span>القيود الخطية ax + by ≤ c (افصل كل قيد بـ ; مع x≥0, y≥0 تلقائيًا)</span>
-                    <input
-                      value={lpConstraints}
-                      onChange={(e) => setLpConstraints(e.target.value)}
-                      placeholder="1,1,8; 2,1,12"
-                      dir="ltr"
-                    />
-                  </label>
-                  <p className="quiz-hint">
-                    مثال: <code>1,1,8; 2,1,12</code> تعني القيدين x + y ≤ 8 و 2x + y ≤ 12، ويُظلّل النظام منطقة الحلول الممكنة ويحسب رؤوسها تلقائيًا.
-                  </p>
-                  <label className="checkbox-field">
-                    <input type="checkbox" checked={lpShowCorners} onChange={(e) => setLpShowCorners(e.target.checked)} />
-                    <span>إظهار إحداثيات رؤوس منطقة الحلول الممكنة</span>
-                  </label>
+                  <label className="field"><span>القيود الخطية ax + by ≤ c (افصل بـ ;)</span><input value={lpConstraints} onChange={(e) => setLpConstraints(e.target.value)} dir="ltr" /></label>
+                  <label className="checkbox-field"><input type="checkbox" checked={lpShowCorners} onChange={(e) => setLpShowCorners(e.target.checked)} /><span>إظهار إحداثيات رؤوس منطقة الحلول الممكنة</span></label>
                 </>
               )}
 
               {bizKind === "break-even" && (
                 <>
                   <div className="form-grid-3">
-                    <label className="field">
-                      <span>التكلفة الثابتة F</span>
-                      <input type="number" value={beFixed} onChange={(e) => setBeFixed(e.target.value)} dir="ltr" />
-                    </label>
-                    <label className="field">
-                      <span>التكلفة المتغيرة للوحدة v</span>
-                      <input type="number" value={beVarCost} onChange={(e) => setBeVarCost(e.target.value)} dir="ltr" />
-                    </label>
-                    <label className="field">
-                      <span>سعر بيع الوحدة p</span>
-                      <input type="number" value={bePrice} onChange={(e) => setBePrice(e.target.value)} dir="ltr" />
-                    </label>
+                    <label className="field"><span>التكلفة الثابتة F</span><input type="number" value={beFixed} onChange={(e) => setBeFixed(e.target.value)} dir="ltr" /></label>
+                    <label className="field"><span>التكلفة المتغيرة v</span><input type="number" value={beVarCost} onChange={(e) => setBeVarCost(e.target.value)} dir="ltr" /></label>
+                    <label className="field"><span>سعر البيع p</span><input type="number" value={bePrice} onChange={(e) => setBePrice(e.target.value)} dir="ltr" /></label>
                   </div>
-                  <label className="checkbox-field">
-                    <input type="checkbox" checked={beShowPoint} onChange={(e) => setBeShowPoint(e.target.checked)} />
-                    <span>إظهار إحداثيات نقطة التعادل (أخفِها إذا كان السؤال يطلب حسابها)</span>
-                  </label>
+                  <label className="checkbox-field"><input type="checkbox" checked={beShowPoint} onChange={(e) => setBeShowPoint(e.target.checked)} /><span>إظهار نقطة التعادل</span></label>
                 </>
               )}
 
@@ -1428,10 +1403,10 @@ const MathVisualStudio = ({
                     <label className="field"><span>التظليل من a</span><input type="number" step="0.1" value={normA} onChange={(e) => setNormA(e.target.value)} dir="ltr" /></label>
                     <label className="field"><span>إلى b</span><input type="number" step="0.1" value={normB} onChange={(e) => setNormB(e.target.value)} dir="ltr" /></label>
                   </div>
-                  <label className="checkbox-field">
-                    <input type="checkbox" checked={normShowProb} onChange={(e) => setNormShowProb(e.target.checked)} />
-                    <span>إظهار قيمة الاحتمال P(a ≤ X ≤ b) على الرسم</span>
-                  </label>
+                  <div className="form-actions-row">
+                    <label className="checkbox-field"><input type="checkbox" checked={normShowProb} onChange={(e) => setNormShowProb(e.target.checked)} /><span>إظهار قيمة الاحتمال P(a ≤ X ≤ b)</span></label>
+                    <label className="checkbox-field"><input type="checkbox" checked={normShowEmpirical} onChange={(e) => setNormShowEmpirical(e.target.checked)} /><span>إظهار القاعدة التجريبية (68% - 95% - 99.7%)</span></label>
+                  </div>
                 </>
               )}
 
@@ -1449,10 +1424,7 @@ const MathVisualStudio = ({
               {bizKind === "box-plot" && (
                 <>
                   <label className="field"><span>عنوان المخطط</span><input value={boxTitle} onChange={(e) => setBoxTitle(e.target.value)} /></label>
-                  <label className="field">
-                    <span>القيم الخمس بالترتيب: Min, Q1, Median, Q3, Max</span>
-                    <input value={boxValues} onChange={(e) => setBoxValues(e.target.value)} dir="ltr" />
-                  </label>
+                  <label className="field"><span>Min, Q1, Median, Q3, Max</span><input value={boxValues} onChange={(e) => setBoxValues(e.target.value)} dir="ltr" /></label>
                 </>
               )}
 
@@ -1460,66 +1432,91 @@ const MathVisualStudio = ({
                 <>
                   <label className="field"><span>عنوان الرسم الإحصائي</span><input value={barTitle} onChange={(e) => setBarTitle(e.target.value)} /></label>
                   <div className="form-grid-2">
-                    <label className="field"><span>الفئات (مفصولة بفاصلة)</span><input value={barLabels} onChange={(e) => setBarLabels(e.target.value)} /></label>
-                    <label className="field"><span>التكرارات / القيم</span><input value={barValues} onChange={(e) => setBarValues(e.target.value)} dir="ltr" /></label>
+                    <label className="field"><span>الفئات</span><input value={barLabels} onChange={(e) => setBarLabels(e.target.value)} /></label>
+                    <label className="field"><span>التكرارات</span><input value={barValues} onChange={(e) => setBarValues(e.target.value)} dir="ltr" /></label>
                   </div>
                 </>
               )}
             </>
           )}
 
-          {/* ── 7. ALGEBRA, VECTORS (2D/3D) & COMPLEX NUMBERS ── */}
+          {/* ── 7. ALGEBRA, VECTORS (2D/3D) & COMPLEX LOCI ── */}
           {activeModule === "algebra" && (
             <>
               <div className="segmented-control" role="tablist">
-                <button
-                  type="button"
-                  className={algKind === "sign-chart" ? "segmented-btn active" : "segmented-btn"}
-                  onClick={() => setAlgKind("sign-chart")}
-                >
-                  جدول الإشارة
-                </button>
-                <button
-                  type="button"
-                  className={algKind === "number-line" ? "segmented-btn active" : "segmented-btn"}
-                  onClick={() => setAlgKind("number-line")}
-                >
-                  خط الأعداد والفترات
-                </button>
-                <button
-                  type="button"
-                  className={algKind === "vectors-2d" ? "segmented-btn active" : "segmented-btn"}
-                  onClick={() => setAlgKind("vectors-2d")}
-                >
-                  متجهات 2D
-                </button>
-                <button
-                  type="button"
-                  className={algKind === "vectors-3d" ? "segmented-btn active" : "segmented-btn"}
-                  onClick={() => setAlgKind("vectors-3d")}
-                >
-                  متجهات في الفضاء 3D
-                </button>
-                <button
-                  type="button"
-                  className={algKind === "complex" ? "segmented-btn active" : "segmented-btn"}
-                  onClick={() => setAlgKind("complex")}
-                >
-                  الأعداد المركبة Argand
-                </button>
+                <button type="button" className={algKind === "complex" ? "segmented-btn active" : "segmented-btn"} onClick={() => setAlgKind("complex")}>المحل الهندسي المركب</button>
+                <button type="button" className={algKind === "vectors-3d" ? "segmented-btn active" : "segmented-btn"} onClick={() => setAlgKind("vectors-3d")}>متجهات الفضاء 3D</button>
+                <button type="button" className={algKind === "sign-chart" ? "segmented-btn active" : "segmented-btn"} onClick={() => setAlgKind("sign-chart")}>جدول الإشارة</button>
+                <button type="button" className={algKind === "number-line" ? "segmented-btn active" : "segmented-btn"} onClick={() => setAlgKind("number-line")}>خط الأعداد والفترات</button>
+                <button type="button" className={algKind === "vectors-2d" ? "segmented-btn active" : "segmented-btn"} onClick={() => setAlgKind("vectors-2d")}>متجهات 2D</button>
               </div>
+
+              {algKind === "complex" && (
+                <>
+                  <label className="field">
+                    <span>نوع المحل الهندسي في المستوى المركب (2026_MT12_SE1 الوحدة 4)</span>
+                    <select value={cplxMode} onChange={(e) => setCplxMode(e.target.value as ComplexLocusMode)}>
+                      <option value="circle">دائرة أو قرص: |z - z₀| = r أو ≤ r</option>
+                      <option value="bisector">منصف عمودي بين نقطتين: |z - z₁| = |z - z₂|</option>
+                      <option value="ray">شعاع أو قطاع بسعة: Arg(z - z₀) = θ</option>
+                    </select>
+                  </label>
+                  <div className="graph-bounds">
+                    <label className="field"><span>Re(z₁)</span><input type="number" value={cplxRe1} onChange={(e) => setCplxRe1(e.target.value)} dir="ltr" /></label>
+                    <label className="field"><span>Im(z₁)</span><input type="number" value={cplxIm1} onChange={(e) => setCplxIm1(e.target.value)} dir="ltr" /></label>
+                    {cplxMode === "circle" && (
+                      <label className="field"><span>نصف القطر r</span><input type="number" value={cplxRadius} onChange={(e) => setCplxRadius(e.target.value)} dir="ltr" /></label>
+                    )}
+                    {cplxMode === "bisector" && (
+                      <>
+                        <label className="field"><span>Re(z₂)</span><input type="number" value={cplxRe2} onChange={(e) => setCplxRe2(e.target.value)} dir="ltr" /></label>
+                        <label className="field"><span>Im(z₂)</span><input type="number" value={cplxIm2} onChange={(e) => setCplxIm2(e.target.value)} dir="ltr" /></label>
+                      </>
+                    )}
+                    {cplxMode === "ray" && (
+                      <>
+                        <label className="field"><span>الزاوية θ₁ (°)</span><input type="number" value={cplxAng1} onChange={(e) => setCplxAng1(e.target.value)} dir="ltr" /></label>
+                        <label className="field"><span>الزاوية θ₂ (°)</span><input type="number" value={cplxAng2} onChange={(e) => setCplxAng2(e.target.value)} dir="ltr" /></label>
+                      </>
+                    )}
+                  </div>
+                  <label className="checkbox-field">
+                    <input type="checkbox" checked={cplxShade} onChange={(e) => setCplxShade(e.target.checked)} />
+                    <span>تظليل منطقة المتباينة المحددة بالمحل الهندسي</span>
+                  </label>
+                </>
+              )}
+
+              {algKind === "vectors-3d" && (
+                <>
+                  <div className="graph-bounds">
+                    <label className="field"><span>vₓ</span><input type="number" value={v3x} onChange={(e) => setV3x(e.target.value)} dir="ltr" /></label>
+                    <label className="field"><span>vᵧ</span><input type="number" value={v3y} onChange={(e) => setV3y(e.target.value)} dir="ltr" /></label>
+                    <label className="field"><span>v_z</span><input type="number" value={v3z} onChange={(e) => setV3z(e.target.value)} dir="ltr" /></label>
+                    <label className="field"><span>الرمز</span><input value={v3Label} onChange={(e) => setV3Label(e.target.value)} dir="ltr" /></label>
+                  </div>
+                  <label className="checkbox-field">
+                    <input type="checkbox" checked={v3ShowSecond} onChange={(e) => setV3ShowSecond(e.target.checked)} />
+                    <span>إضافة متجه ثانٍ u وحساب الضرب القياسي u·v والزاوية θ بينهما</span>
+                  </label>
+                  {v3ShowSecond && (
+                    <div className="form-grid-3">
+                      <label className="field"><span>uₓ</span><input type="number" value={u3x} onChange={(e) => setU3x(e.target.value)} dir="ltr" /></label>
+                      <label className="field"><span>uᵧ</span><input type="number" value={u3y} onChange={(e) => setU3y(e.target.value)} dir="ltr" /></label>
+                      <label className="field"><span>u_z</span><input type="number" value={u3z} onChange={(e) => setU3z(e.target.value)} dir="ltr" /></label>
+                    </div>
+                  )}
+                </>
+              )}
 
               {algKind === "sign-chart" && (
                 <>
                   <div className="form-grid-3">
                     <label className="field"><span>الاقتران / المشتقة</span><input value={scLabel} onChange={(e) => setScLabel(e.target.value)} dir="ltr" /></label>
                     <label className="field"><span>النقاط الحرجة</span><input value={scPoints} onChange={(e) => setScPoints(e.target.value)} dir="ltr" /></label>
-                    <label className="field"><span>الإشارات (يسار ← يمين)</span><input value={scSigns} onChange={(e) => setScSigns(e.target.value)} dir="ltr" /></label>
+                    <label className="field"><span>الإشارات</span><input value={scSigns} onChange={(e) => setScSigns(e.target.value)} dir="ltr" /></label>
                   </div>
-                  <label className="checkbox-field">
-                    <input type="checkbox" checked={scShowArrows} onChange={(e) => setScShowArrows(e.target.checked)} />
-                    <span>إظهار صف أسهم التزايد والتناقص للاقتران f(x)</span>
-                  </label>
+                  <label className="checkbox-field"><input type="checkbox" checked={scShowArrows} onChange={(e) => setScShowArrows(e.target.checked)} /><span>إظهار صف أسهم التزايد والتناقص</span></label>
                 </>
               )}
 
@@ -1529,10 +1526,7 @@ const MathVisualStudio = ({
                     <label className="field"><span>بداية خط الأعداد</span><input type="number" value={nlMin} onChange={(e) => setNlMin(e.target.value)} dir="ltr" /></label>
                     <label className="field"><span>نهاية خط الأعداد</span><input type="number" value={nlMax} onChange={(e) => setNlMax(e.target.value)} dir="ltr" /></label>
                   </div>
-                  <label className="field">
-                    <span>الفترات (مفصولة بـ ; مع inf و -inf)</span>
-                    <input value={nlIntervals} onChange={(e) => setNlIntervals(e.target.value)} dir="ltr" />
-                  </label>
+                  <label className="field"><span>الفترات (مفصولة بـ ;)</span><input value={nlIntervals} onChange={(e) => setNlIntervals(e.target.value)} dir="ltr" /></label>
                 </>
               )}
 
@@ -1544,39 +1538,7 @@ const MathVisualStudio = ({
                     <label className="field"><span>vₓ</span><input type="number" value={vx} onChange={(e) => setVx(e.target.value)} dir="ltr" /></label>
                     <label className="field"><span>vᵧ</span><input type="number" value={vy} onChange={(e) => setVy(e.target.value)} dir="ltr" /></label>
                   </div>
-                  <label className="checkbox-field">
-                    <input type="checkbox" checked={showVecSum} onChange={(e) => setShowVecSum(e.target.checked)} />
-                    <span>إظهار المحصلة u + v ومتوازي الأضلاع</span>
-                  </label>
-                </>
-              )}
-
-              {algKind === "vectors-3d" && (
-                <div className="graph-bounds">
-                  <label className="field"><span>x</span><input type="number" value={v3x} onChange={(e) => setV3x(e.target.value)} dir="ltr" /></label>
-                  <label className="field"><span>y</span><input type="number" value={v3y} onChange={(e) => setV3y(e.target.value)} dir="ltr" /></label>
-                  <label className="field"><span>z</span><input type="number" value={v3z} onChange={(e) => setV3z(e.target.value)} dir="ltr" /></label>
-                  <label className="field"><span>رمز المتجه</span><input value={v3Label} onChange={(e) => setV3Label(e.target.value)} dir="ltr" /></label>
-                </div>
-              )}
-
-              {algKind === "complex" && (
-                <>
-                  <div className="form-grid-3">
-                    <label className="field"><span>الجزء الحقيقي Re(z)</span><input type="number" value={cplxRe} onChange={(e) => setCplxRe(e.target.value)} dir="ltr" /></label>
-                    <label className="field"><span>الجزء التخيلي Im(z)</span><input type="number" value={cplxIm} onChange={(e) => setCplxIm(e.target.value)} dir="ltr" /></label>
-                    <label className="field"><span>نصف قطر المحل الهندسي r</span><input type="number" value={cplxRadius} onChange={(e) => setCplxRadius(e.target.value)} dir="ltr" /></label>
-                  </div>
-                  <div className="form-actions-row">
-                    <label className="checkbox-field">
-                      <input type="checkbox" checked={cplxShowLocus} onChange={(e) => setCplxShowLocus(e.target.checked)} />
-                      <span>إظهار دائرة المحل الهندسي |z - z₀| = r</span>
-                    </label>
-                    <label className="checkbox-field">
-                      <input type="checkbox" checked={cplxShowConj} onChange={(e) => setCplxShowConj(e.target.checked)} />
-                      <span>إظهار المرافق z̄</span>
-                    </label>
-                  </div>
+                  <label className="checkbox-field"><input type="checkbox" checked={showVecSum} onChange={(e) => setShowVecSum(e.target.checked)} /><span>إظهار المحصلة u + v</span></label>
                 </>
               )}
             </>

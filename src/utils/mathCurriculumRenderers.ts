@@ -736,6 +736,7 @@ export interface BusinessSpec {
   normA: number;
   normB: number;
   normShowProb: boolean;
+  normShowEmpirical?: boolean;
   // Venn diagram
   vennLabelA: string;
   vennLabelB: string;
@@ -1031,6 +1032,32 @@ export const renderBusinessTool = (canvas: HTMLCanvasElement, spec: BusinessSpec
     drawLabelBadge(ctx, `a=${a}`, toX(clampedA), baseY + 38, "#0f766e");
     drawLabelBadge(ctx, `b=${b}`, toX(clampedB), baseY + 38, "#0f766e");
 
+    // Empirical Rule (68% - 95% - 99.7%) bands (G12 A3mal p.71-72)
+    if (spec.normShowEmpirical) {
+      [
+        { k: 1, label: "68%", yOff: 38, color: "#0f766e" },
+        { k: 2, label: "95%", yOff: 18, color: "#2563eb" },
+        { k: 3, label: "99.7%", yOff: -2, color: "#7c3aed" },
+      ].forEach(({ k, label, yOff, color }) => {
+        const x1 = toX(mu - k * sigma);
+        const x2 = toX(mu + k * sigma);
+        const yy = topY + yOff;
+        ctx.save();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(x1, yy);
+        ctx.lineTo(x2, yy);
+        ctx.moveTo(x1, yy - 4);
+        ctx.lineTo(x1, yy + 4);
+        ctx.moveTo(x2, yy - 4);
+        ctx.lineTo(x2, yy + 4);
+        ctx.stroke();
+        drawLabelBadge(ctx, label, (x1 + x2) / 2, yy, color);
+        ctx.restore();
+      });
+    }
+
     if (spec.normShowProb) {
       const text = `P(${a} ≤ X ≤ ${b}) ≈ ${prob.toFixed(4)} (${(prob * 100).toFixed(1)}%)`;
       ctx.font = "bold 12px 'Space Grotesk', sans-serif";
@@ -1175,6 +1202,10 @@ export interface Vector3DSpec {
   vy: number;
   vz: number;
   label: string;
+  showSecond?: boolean;
+  ux?: number;
+  uy?: number;
+  uz?: number;
 }
 
 export const renderVector3D = (canvas: HTMLCanvasElement, spec: Vector3DSpec): void => {
@@ -1183,7 +1214,19 @@ export const renderVector3D = (canvas: HTMLCanvasElement, spec: Vector3DSpec): v
 
   const ox = CANVAS_W / 2 - 12;
   const oy = CANVAS_H / 2 + 28;
-  const maxC = Math.max(4, Math.abs(spec.vx), Math.abs(spec.vy), Math.abs(spec.vz)) + 1;
+  const u2x = spec.ux ?? 0;
+  const u2y = spec.uy ?? 0;
+  const u2z = spec.uz ?? 0;
+  const maxC =
+    Math.max(
+      4,
+      Math.abs(spec.vx),
+      Math.abs(spec.vy),
+      Math.abs(spec.vz),
+      spec.showSecond ? Math.abs(u2x) : 0,
+      spec.showSecond ? Math.abs(u2y) : 0,
+      spec.showSecond ? Math.abs(u2z) : 0,
+    ) + 1;
   const scale = 135 / maxC;
 
   // Isometric-like 3D projection: x forward-left, y right, z up
@@ -1192,7 +1235,6 @@ export const renderVector3D = (canvas: HTMLCanvasElement, spec: Vector3DSpec): v
     py: oy + (x * 0.45 - z) * scale,
   });
 
-  // Positive & negative axes
   const drawAxis = (x: number, y: number, z: number, lbl: string) => {
     const end = proj(x, y, z);
     const neg = proj(-x * 0.35, -y * 0.35, -z * 0.35);
@@ -1220,54 +1262,67 @@ export const renderVector3D = (canvas: HTMLCanvasElement, spec: Vector3DSpec): v
   drawAxis(0, maxC, 0, "y");
   drawAxis(0, 0, maxC, "z");
 
-  // Dashed projection box for (vx, vy, vz)
-  const pX = proj(spec.vx, 0, 0);
-  const pY = proj(0, spec.vy, 0);
-  const pXY = proj(spec.vx, spec.vy, 0);
-  const pV = proj(spec.vx, spec.vy, spec.vz);
-  const pZ = proj(0, 0, spec.vz);
+  const drawArrow3D = (x: number, y: number, z: number, color: string, name: string, withBox: boolean) => {
+    const pV = proj(x, y, z);
+    if (withBox) {
+      const pX = proj(x, 0, 0);
+      const pY = proj(0, y, 0);
+      const pXY = proj(x, y, 0);
+      const pZ = proj(0, 0, z);
+      ctx.save();
+      ctx.strokeStyle = "#0f766e";
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      ctx.moveTo(pX.px, pX.py);
+      ctx.lineTo(pXY.px, pXY.py);
+      ctx.lineTo(pY.px, pY.py);
+      ctx.moveTo(pXY.px, pXY.py);
+      ctx.lineTo(pV.px, pV.py);
+      ctx.lineTo(pZ.px, pZ.py);
+      ctx.stroke();
+      ctx.restore();
+    }
 
-  ctx.save();
-  ctx.strokeStyle = "#0f766e";
-  ctx.lineWidth = 1.5;
-  ctx.setLineDash([5, 4]);
-  ctx.beginPath();
-  ctx.moveTo(pX.px, pX.py);
-  ctx.lineTo(pXY.px, pXY.py);
-  ctx.lineTo(pY.px, pY.py);
-  ctx.moveTo(pXY.px, pXY.py);
-  ctx.lineTo(pV.px, pV.py);
-  ctx.lineTo(pZ.px, pZ.py);
-  ctx.stroke();
-  ctx.restore();
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(ox, oy);
+    ctx.lineTo(pV.px, pV.py);
+    ctx.stroke();
+    const ang = Math.atan2(pV.py - oy, pV.px - ox);
+    ctx.beginPath();
+    ctx.moveTo(pV.px, pV.py);
+    ctx.lineTo(pV.px - 11 * Math.cos(ang - 0.4), pV.py - 11 * Math.sin(ang - 0.4));
+    ctx.lineTo(pV.px - 11 * Math.cos(ang + 0.4), pV.py - 11 * Math.sin(ang + 0.4));
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
 
-  // Main 3D vector arrow
-  ctx.save();
-  ctx.strokeStyle = "#e05d44";
-  ctx.fillStyle = "#e05d44";
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.moveTo(ox, oy);
-  ctx.lineTo(pV.px, pV.py);
-  ctx.stroke();
-  const ang = Math.atan2(pV.py - oy, pV.px - ox);
-  ctx.beginPath();
-  ctx.moveTo(pV.px, pV.py);
-  ctx.lineTo(pV.px - 11 * Math.cos(ang - 0.4), pV.py - 11 * Math.sin(ang - 0.4));
-  ctx.lineTo(pV.px - 11 * Math.cos(ang + 0.4), pV.py - 11 * Math.sin(ang + 0.4));
-  ctx.closePath();
-  ctx.fill();
-  ctx.restore();
+    drawLabelBadge(ctx, `${name} = <${x}, ${y}, ${z}>`, pV.px + 14, pV.py - 16, color);
+  };
 
-  const mag = Math.hypot(spec.vx, spec.vy, spec.vz);
-  drawLabelBadge(
-    ctx,
-    `${spec.label || "v"} = <${spec.vx}, ${spec.vy}, ${spec.vz}>`,
-    pV.px + 14,
-    pV.py - 16,
-    "#e05d44",
-  );
-  drawLabelBadge(ctx, `|v| = √${(spec.vx ** 2 + spec.vy ** 2 + spec.vz ** 2).toFixed(0)} ≈ ${mag.toFixed(2)}`, CANVAS_W - 105, 22, "#0f766e");
+  drawArrow3D(spec.vx, spec.vy, spec.vz, "#e05d44", spec.label || "v", true);
+
+  const magV = Math.hypot(spec.vx, spec.vy, spec.vz);
+  if (spec.showSecond) {
+    drawArrow3D(u2x, u2y, u2z, "#2563eb", "u", false);
+    const magU = Math.hypot(u2x, u2y, u2z);
+    const dot = spec.vx * u2x + spec.vy * u2y + spec.vz * u2z;
+    const cosTheta = magV > 0 && magU > 0 ? Math.max(-1, Math.min(1, dot / (magV * magU))) : 1;
+    const deg = (Math.acos(cosTheta) * 180) / Math.PI;
+    drawLabelBadge(ctx, `u·v = ${dot.toFixed(1)}  |  θ = ${deg.toFixed(1)}°`, CANVAS_W - 118, 22, "#0f231f");
+  } else {
+    drawLabelBadge(
+      ctx,
+      `|v| = √${(spec.vx ** 2 + spec.vy ** 2 + spec.vz ** 2).toFixed(0)} ≈ ${magV.toFixed(2)}`,
+      CANVAS_W - 105,
+      22,
+      "#0f766e",
+    );
+  }
 };
 
 export interface ComplexPlaneSpec {
