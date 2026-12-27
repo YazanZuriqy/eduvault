@@ -12,7 +12,11 @@ const PAD = 42;
 
 export const CURVE_COLORS = ["#0f766e", "#e05d44", "#2563eb", "#7c3aed", "#d97706", "#db2777"];
 
-const setupCrispCanvas = (canvas: HTMLCanvasElement, w = CANVAS_W, h = CANVAS_H): CanvasRenderingContext2D | null => {
+export const setupCrispCanvas = (
+  canvas: HTMLCanvasElement,
+  w = CANVAS_W,
+  h = CANVAS_H,
+): CanvasRenderingContext2D | null => {
   const dpr = Math.min(window.devicePixelRatio || 2, 2);
   canvas.width = w * dpr;
   canvas.height = h * dpr;
@@ -33,7 +37,7 @@ interface CoordTransform {
   plotBottom: number;
 }
 
-const drawCoordinateGrid = (
+export const drawCoordinateGrid = (
   ctx: CanvasRenderingContext2D,
   xMin: number,
   xMax: number,
@@ -620,7 +624,7 @@ export interface SolidRevolutionSpec {
   innerExpr: string; // empty or "0" for disk method
   a: number;
   b: number;
-  axis: "x" | "y" | "y=k";
+  axis: "x" | "y" | "y=k" | "x=k";
   axisK: number;
   tiltDeg: number; // 12..45
   sliceT: number; // 0.1..0.9 position of highlighted disk/washer
@@ -653,14 +657,16 @@ export const renderSolidOfRevolution = (
     return { volume: 0, volumeOverPi: 0, error: "تحقق من صيغة الاقتران الخارجي أو الداخلي." };
   }
 
-  const k = spec.axis === "y=k" ? spec.axisK : 0;
+  const k = spec.axis === "y=k" || spec.axis === "x=k" ? spec.axisK : 0;
   const hasInner = Boolean(spec.innerExpr.trim() && spec.innerExpr.trim() !== "0");
+  const isVerticalAxis = spec.axis === "y" || spec.axis === "x=k";
 
   // Compute Volume
   let volumeOverPi = 0;
-  if (spec.axis === "y") {
-    // Cylindrical Shells around y-axis: V = 2π ∫ x |f(x) - g(x)| dx
-    volumeOverPi = 2 * integrateSimpson((x) => Math.abs(x) * Math.abs(f(x) - g(x)), spec.a, spec.b, 360);
+  if (isVerticalAxis) {
+    // Cylindrical Shells around x = k: V = 2π ∫ |x - k| |f(x) - g(x)| dx
+    volumeOverPi =
+      2 * integrateSimpson((x) => Math.abs(x - k) * Math.abs(f(x) - g(x)), spec.a, spec.b, 360);
   } else {
     // Disk / Washer around y = k: V = π ∫ |R^2 - r^2| dx
     volumeOverPi = integrateSimpson(
@@ -685,8 +691,8 @@ export const renderSolidOfRevolution = (
 
   for (let i = 0; i <= N; i += 1) {
     const x = spec.a + (i / N) * (spec.b - spec.a);
-    const R = Math.abs(f(x) - k);
-    const r = hasInner ? Math.abs(g(x) - k) : 0;
+    const R = isVerticalAxis ? Math.abs(f(x)) : Math.abs(f(x) - k);
+    const r = hasInner ? (isVerticalAxis ? Math.abs(g(x)) : Math.abs(g(x) - k)) : 0;
     const safeR = Number.isFinite(R) ? Math.min(R, 30) : 0;
     const safeRIn = Number.isFinite(r) ? Math.min(r, 30) : 0;
     xs.push(x);
@@ -697,7 +703,7 @@ export const renderSolidOfRevolution = (
 
   const tilt = Math.max(0.18, Math.min(0.55, Math.sin((spec.tiltDeg * Math.PI) / 180)));
 
-  if (spec.axis !== "y") {
+  if (!isVerticalAxis) {
     // Horizontal revolution around x-axis or y = k
     const leftX = 76;
     const rightX = CANVAS_W - 76;
@@ -851,15 +857,15 @@ export const renderSolidOfRevolution = (
     ctx.fillText(`x = ${spec.a}`, leftX, CANVAS_H - 18);
     ctx.fillText(`x = ${spec.b}`, rightX, CANVAS_H - 18);
   } else {
-    // Vertical revolution around y-axis (Cylindrical Shells)
+    // Vertical revolution around y-axis or x = k (Cylindrical Shells)
     const centerX = CANVAS_W / 2;
     const baseY = CANVAS_H - 64;
     const topY = 74;
-    const maxAbsX = Math.max(Math.abs(spec.a), Math.abs(spec.b), 0.5);
-    const scaleX = 165 / maxAbsX;
+    const maxDistX = Math.max(Math.abs(spec.a - k), Math.abs(spec.b - k), 0.5);
+    const scaleX = 165 / maxDistX;
     const scaleY = (baseY - topY) / maxR;
 
-    // Vertical y-axis
+    // Vertical axis
     ctx.save();
     ctx.strokeStyle = "#64748b";
     ctx.lineWidth = 1.5;
@@ -871,14 +877,14 @@ export const renderSolidOfRevolution = (
     ctx.fillStyle = "#0f231f";
     ctx.font = "italic bold 13px Georgia, serif";
     ctx.textAlign = "left";
-    ctx.fillText("y-axis", centerX + 8, 44);
+    ctx.fillText(spec.axis === "y" ? "axis: x = 0" : `axis: x = ${k}`, centerX + 8, 44);
     ctx.restore();
 
     // Concentric shell rings
     const shells = 7;
     for (let m = shells; m >= 1; m -= 1) {
       const idx = Math.round((m / shells) * N);
-      const radiusPx = Math.abs(xs[idx]) * scaleX;
+      const radiusPx = Math.abs(xs[idx] - k) * scaleX;
       const heightPx = Math.max(0, (Rs[idx] - rs[idx]) * scaleY);
       const yBottom = baseY - rs[idx] * scaleY;
       const yTop = yBottom - heightPx;
@@ -952,7 +958,13 @@ export interface Geometry2DSpec {
   showAuxiliary: boolean; // altitude / diagonal / tangent
 }
 
-const drawLabelBadge = (ctx: CanvasRenderingContext2D, text: string, x: number, y: number, color = "#0f231f") => {
+export const drawLabelBadge = (
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  color = "#0f231f",
+) => {
   if (!text.trim()) return;
   ctx.save();
   ctx.font = "bold 13px 'Space Grotesk', 'Cairo', sans-serif";

@@ -109,6 +109,14 @@ class ExpressionParser {
     return token;
   }
 
+  parseFull(x: number): number {
+    const value = this.parseExpression(x);
+    if (this.position < this.tokens.length) {
+      throw new Error("تعبير رياضي غير مكتمل أو يحتوي على رموز إضافية.");
+    }
+    return value;
+  }
+
   parseExpression(x: number): number {
     let value = this.parseTerm(x);
     while (this.peek()?.type === "op" && (this.peek()?.value === "+" || this.peek()?.value === "-")) {
@@ -203,10 +211,23 @@ class ExpressionParser {
 }
 
 export const compileExpression = (expression: string): ((x: number) => number) => {
-  const tokens = tokenize(expression);
+  const trimmed = expression.trim();
+  if (!trimmed) throw new Error("يرجى إدخال تعبير رياضي.");
+
+  const tokens = tokenize(trimmed);
+  if (tokens.length === 0) throw new Error("يرجى إدخال تعبير رياضي.");
+
+  // فحص البنية النحوية مسبقًا قبل إرجاع الدالة حتى لا يرمي المقيّم خطأً غير مُلتقَط أثناء الرسم أو التكامل.
+  const dryRunParser = new ExpressionParser(tokens);
+  dryRunParser.parseFull(1);
+
   return (x: number) => {
-    const parser = new ExpressionParser(tokens);
-    return parser.parseExpression(x);
+    try {
+      const parser = new ExpressionParser(tokens);
+      return parser.parseFull(x);
+    } catch {
+      return NaN;
+    }
   };
 };
 
