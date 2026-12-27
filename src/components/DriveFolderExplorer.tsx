@@ -1,7 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import { isGoogleDriveConfigured, listDriveFolderChildren, requestGoogleDriveToken, type DriveFileEntry } from "@/utils/googleDrive";
+import {
+  isGoogleDriveConfigured,
+  listDriveFolderChildren,
+  requestGoogleDriveToken,
+  type DriveFileEntry,
+} from "@/utils/googleDrive";
+import { IconChevronDown, IconFile, IconFolder, IconImage, IconVideo } from "@/components/Icons";
 
 interface DriveFolderExplorerProps {
   rootFolderId: string;
@@ -9,11 +15,11 @@ interface DriveFolderExplorerProps {
 
 const FOLDER_MIME = "application/vnd.google-apps.folder";
 
-const fileIcon = (mimeType: string): string => {
-  if (mimeType === FOLDER_MIME) return "📁";
-  if (mimeType.startsWith("image/")) return "🖼️";
-  if (mimeType.startsWith("video/")) return "🎬";
-  return "📄";
+const FileTypeIcon = ({ mimeType }: { mimeType: string }) => {
+  if (mimeType === FOLDER_MIME) return <IconFolder size={16} />;
+  if (mimeType.startsWith("image/")) return <IconImage size={16} />;
+  if (mimeType.startsWith("video/")) return <IconVideo size={16} />;
+  return <IconFile size={16} />;
 };
 
 interface DriveNodeProps {
@@ -22,7 +28,6 @@ interface DriveNodeProps {
   depth: number;
 }
 
-// عقدة واحدة في شجرة الاستكشاف: تجلب أبناءها من Drive API عند أول توسيع فقط (تحميل كسول).
 const DriveNode = ({ entry, token, depth }: DriveNodeProps) => {
   const [isExpanded, setIsExpanded] = useState(false);
   const [children, setChildren] = useState<DriveFileEntry[] | null>(null);
@@ -50,23 +55,29 @@ const DriveNode = ({ entry, token, depth }: DriveNodeProps) => {
   return (
     <div className="drive-node" style={{ paddingInlineStart: depth * 18 }}>
       <button type="button" className="drive-node-row" onClick={() => void handleToggle()}>
-        <span className="drive-node-icon">{fileIcon(entry.mimeType)}</span>
+        <span className="drive-node-icon">
+          <FileTypeIcon mimeType={entry.mimeType} />
+        </span>
         <span className="drive-node-name">{entry.name}</span>
-        {isFolder && <span className="drive-node-chevron">{isExpanded ? "▾" : "◂"}</span>}
+        {isFolder && (
+          <span className="drive-node-chevron">
+            <IconChevronDown size={15} className={isExpanded ? "chevron-icon rotated" : "chevron-icon"} />
+          </span>
+        )}
       </button>
 
       {isFolder && isExpanded && (
         <div className="drive-node-children">
           {isLoading && <p className="quiz-hint">جارٍ التحميل...</p>}
           {!isLoading && children?.length === 0 && <p className="empty-state">مجلد فارغ.</p>}
-          {!isLoading && children?.map((child) => <DriveNode key={child.id} entry={child} token={token} depth={depth + 1} />)}
+          {!isLoading &&
+            children?.map((child) => <DriveNode key={child.id} entry={child} token={token} depth={depth + 1} />)}
         </div>
       )}
     </div>
   );
 };
 
-// مستكشف شجري لمجلد الطالب على Google Drive داخل ملفه في لوحة المعلّم، بتحميل كسول لكل مستوى.
 const DriveFolderExplorer = ({ rootFolderId }: DriveFolderExplorerProps) => {
   const [token, setToken] = useState<string | null>(null);
   const [rootEntries, setRootEntries] = useState<DriveFileEntry[] | null>(null);
@@ -92,11 +103,17 @@ const DriveFolderExplorer = ({ rootFolderId }: DriveFolderExplorerProps) => {
     return <p className="quiz-hint">أضف Google Client ID لتفعيل استكشاف ملفات Drive الخاصة بالطالب.</p>;
   }
 
-    return (
+  return (
     <div className="drive-explorer">
       {!token && (
-        <button type="button" className="logout-button drive-connect-btn" onClick={() => void handleConnect()} disabled={isLoading}>
-          {isLoading ? "جارٍ الاتصال..." : "اضغط لاستعراض ملفات Google Drive"}
+        <button
+          type="button"
+          className="btn-secondary"
+          onClick={() => void handleConnect()}
+          disabled={isLoading}
+        >
+          <IconFolder size={15} />
+          <span>{isLoading ? "جارٍ الاتصال..." : "استعراض ملفات Google Drive"}</span>
         </button>
       )}
 

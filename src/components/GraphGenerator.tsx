@@ -837,7 +837,7 @@ const GraphGenerator = ({ onInsert }: GraphGeneratorProps) => {
           {pieces.length > 1 && (
             <button
               type="button"
-              className="logout-button"
+              className="btn-danger btn-sm"
               onClick={() => setPieces((prev) => prev.filter((entry) => entry.key !== piece.key))}
             >
               حذف هذه الحالة
@@ -846,7 +846,7 @@ const GraphGenerator = ({ onInsert }: GraphGeneratorProps) => {
         </div>
       ))}
 
-      <button type="button" className="logout-button" onClick={() => setPieces((prev) => [...prev, createPiece()])}>
+      <button type="button" className="btn-secondary" onClick={() => setPieces((prev) => [...prev, createPiece()])}>
         + إضافة حالة أخرى (دالة متعددة التعريف، أو اقتران مستقل آخر يُرسم بلون مختلف فوق نفس المحاور)
       </button>
 

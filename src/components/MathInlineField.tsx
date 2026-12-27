@@ -4,7 +4,9 @@ import { useEffect, useRef, useState } from "react";
 import ImageUploader from "@/components/ImageUploader";
 import GraphGenerator from "@/components/GraphGenerator";
 import MathText from "@/components/MathText";
+import { IconImage, IconSigma } from "@/components/Icons";
 import { requestGoogleDriveToken, uploadDriveImage } from "@/utils/googleDrive";
+import { normalizeDriveImageUrl } from "@/utils/media";
 import type { MathfieldElement } from "mathlive";
 import type { QuizMedia } from "@/types";
 
@@ -242,17 +244,8 @@ const MathInlineField = ({ label, value, onChange, media, onAddMedia, onRemoveMe
   };
 
   const handleInsertDriveLink = () => {
-    const trimmed = driveId.trim();
-    if (!trimmed) return;
-
-    // يقبل معرّف Drive مجرّدًا أو رابط مشاركة كاملًا أو رابطًا مباشرًا لصورة خارجية.
-    const idMatch = trimmed.match(/\/d\/([a-zA-Z0-9_-]+)/) ?? trimmed.match(/[?&]id=([a-zA-Z0-9_-]+)/);
-    const url = idMatch
-      ? `https://drive.google.com/uc?export=view&id=${idMatch[1]}`
-      : /^[a-zA-Z0-9_-]{10,}$/.test(trimmed)
-        ? `https://drive.google.com/uc?export=view&id=${trimmed}`
-        : trimmed;
-
+    const url = normalizeDriveImageUrl(driveId);
+    if (!url) return;
     onAddMedia({ url, kind: "image" });
     setDriveId("");
   };
@@ -293,7 +286,7 @@ const MathInlineField = ({ label, value, onChange, media, onAddMedia, onRemoveMe
               setIsMathOpen((previous) => !previous);
             }}
           >
-            Σ
+            <IconSigma size={18} />
           </button>
           <button
             type="button"
@@ -305,7 +298,7 @@ const MathInlineField = ({ label, value, onChange, media, onAddMedia, onRemoveMe
               setIsMediaOpen((previous) => !previous);
             }}
           >
-            🖼
+            <IconImage size={18} />
           </button>
         </div>
       </div>
@@ -316,7 +309,7 @@ const MathInlineField = ({ label, value, onChange, media, onAddMedia, onRemoveMe
         <div className="media-thumb-strip">
           {media.map((item, index) => (
             <div key={`${item.url}-${index}`} className="media-thumb">
-              <img src={item.url} alt="وسيط مرفق" />
+              <img src={normalizeDriveImageUrl(item.url)} alt="وسيط مرفق" />
               <button type="button" onClick={() => onRemoveMedia(index)} aria-label="حذف الوسيط">✕</button>
             </div>
           ))}

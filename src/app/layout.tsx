@@ -20,12 +20,11 @@ export const metadata: Metadata = {
 const RootLayout = ({ children }: Readonly<{ children: React.ReactNode }>) => (
   <html lang="ar" dir="rtl">
     <head>
-      {/* 👇 ضع السطر الأمني هنا بالتحديد لمنع حظر المتصفح لصور درايف وحسابات جوجل */}
-      <meta 
+      <meta
         httpEquiv="Content-Security-Policy"
-        content="default-src * 'unsafe-inline' 'unsafe-eval'; img-src * data: blob: https://google.com https://*.google.com; frame-src * https://google.com https://google.com;" 
-        />
-      </head>
+        content="default-src * 'unsafe-inline' 'unsafe-eval'; img-src * data: blob: https://drive.google.com https://*.google.com https://*.googleusercontent.com; frame-src * https://drive.google.com https://*.google.com;"
+      />
+    </head>
     <body className={`${cairo.variable} ${spaceGrotesk.variable}`}>{children}</body>
   </html>
 );

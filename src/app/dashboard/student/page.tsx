@@ -1,94 +1,117 @@
 "use client";
 
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { collection, onSnapshot, orderBy, query, where } from "firebase/firestore";
 import { getFirebaseDb } from "@/utils/firebase";
 import { changeOwnPassword, logoutUser } from "@/utils/auth";
 import { useAuthUser } from "@/utils/useAuthUser";
+import {
+  compareSessionsChronological,
+  formatArabicDate,
+  formatCurriculumBreadcrumb,
+  formatMonthYear,
+  formatSessionDate,
+  getSessionTimestamp,
+} from "@/utils/dates";
+import {
+  IconAward,
+  IconBook,
+  IconCalendar,
+  IconCheckCircle,
+  IconChevronDown,
+  IconClock,
+  IconEye,
+  IconLogout,
+  IconPlay,
+  IconQuiz,
+  IconSearch,
+  IconSettings,
+} from "@/components/Icons";
 import SessionDetailPanel from "@/components/SessionDetailPanel";
 import DriveFolderExplorer from "@/components/DriveFolderExplorer";
+import QuizModal from "@/components/QuizModal";
 import type { QuizDoc, SessionDoc } from "@/types";
 
 type SessionWithId = SessionDoc & { id: string };
+type QuizWithId = QuizDoc & { id: string };
+type ViewMode = "curriculum" | "timeline";
+type StatusFilter = "all" | "unwatched" | "watched" | "passed";
 
-interface LessonNode {
+interface UnitGroup {
   label: string;
   sessions: SessionWithId[];
 }
 
-interface UnitNode {
+interface TermGroup {
   label: string;
-  lessons: LessonNode[];
+  units: UnitGroup[];
+  totalCount: number;
+  passedCount: number;
 }
 
-interface TermNode {
-  label: string;
-  units: UnitNode[];
-}
-
-// يبني شجرة منهجية حقيقية بثلاثة مستويات (فصل/تأسيس ← وحدة ← درس) بدل تسمية مسطّحة واحدة،
-// مع الحفاظ على ترتيب الظهور الأول لكل مستوى كما أنشأه المعلّم.
-const CIRCLE_R = 54;
+const CIRCLE_R = 52;
 const CIRCLE_C = 2 * Math.PI * CIRCLE_R;
 
-const buildCurriculumTree = (sessions: SessionWithId[]): TermNode[] => {
+const buildCurriculumTree = (sessions: SessionWithId[]): TermGroup[] => {
   const termOrder: string[] = [];
-  const terms: Record<
-    string,
-    {
-      units: Record<string, { unitOrder: string[]; lessonOrder: string[]; lessons: Record<string, LessonNode> }>;
-      unitOrder: string[];
-    }
-  > = {};
+  const terms: Record<string, { unitOrder: string[]; units: Record<string, SessionWithId[]> }> = {};
 
   sessions.forEach((session) => {
     const curriculum = session.curriculum;
-    const termLabel = curriculum?.track === "foundation" ? "التأسيس" : curriculum?.term ?? "غير مصنّف";
-    const unitLabel = curriculum?.unit ?? "بلا وحدة";
-    const lessonLabel = curriculum?.lesson ?? session.videoTitle;
+    const termLabel =
+      curriculum?.track === "foundation" ? "التأسيس" : curriculum?.term?.trim() || "الحصص العامة";
+    const unitLabel = curriculum?.unit?.trim() || "دروس عامة";
 
     if (!terms[termLabel]) {
-      terms[termLabel] = { units: {}, unitOrder: [] };
+      terms[termLabel] = { unitOrder: [], units: {} };
       termOrder.push(termLabel);
     }
-        const termNode = terms[termLabel];
 
-    if (!termNode.units[unitLabel]) {
-      termNode.units[unitLabel] = { unitOrder: [], lessonOrder: [], lessons: {} };
-      termNode.unitOrder.push(unitLabel);
+    if (!terms[termLabel].units[unitLabel]) {
+      terms[termLabel].units[unitLabel] = [];
+      terms[termLabel].unitOrder.push(unitLabel);
     }
-    const unitNode = termNode.units[unitLabel];
 
-    if (!unitNode.lessons[lessonLabel]) {
-      unitNode.lessons[lessonLabel] = { label: lessonLabel, sessions: [] };
-      unitNode.lessonOrder.push(lessonLabel);
-    }
-    unitNode.lessons[lessonLabel].sessions.push(session);
+    terms[termLabel].units[unitLabel].push(session);
   });
 
-    return termOrder.map((tl) => ({
-    label: tl,
-    units: terms[tl].unitOrder.map((ul) => ({
-      label: ul,
-      lessons: terms[tl].units[ul].lessonOrder.map((ll) => terms[tl].units[ul].lessons[ll]),
-    })),
-  }));
+  return termOrder.map((termLabel) => {
+    const units = terms[termLabel].unitOrder.map((unitLabel) => ({
+      label: unitLabel,
+      sessions: [...terms[termLabel].units[unitLabel]].sort((a, b) =>
+        compareSessionsChronological(a, b, "asc"),
+      ),
+    }));
+    const allInTerm = units.flatMap((u) => u.sessions);
+    return {
+      label: termLabel,
+      units,
+      totalCount: allInTerm.length,
+      passedCount: allInTerm.filter((s) => s.quizPassed).length,
+    };
+  });
 };
 
 const StudentDashboardPage = () => {
   const router = useRouter();
   const { firebaseUser, userDoc, isLoading } = useAuthUser();
   const [sessions, setSessions] = useState<SessionWithId[]>([]);
-  const [quizzes, setQuizzes] = useState<QuizDoc[]>([]);
+  const [quizzes, setQuizzes] = useState<QuizWithId[]>([]);
   const [expandedSessionId, setExpandedSessionId] = useState<string | null>(null);
+  const [activeQuizModal, setActiveQuizModal] = useState<{ quizId: string; sessionId?: string } | null>(null);
+  const [viewMode, setViewMode] = useState<ViewMode>("curriculum");
+  const [timelineOrder, setTimelineOrder] = useState<"desc" | "asc">("desc");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [searchTerm, setSearchTerm] = useState("");
+  const [collapsedTerms, setCollapsedTerms] = useState<Record<string, boolean>>({});
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-        const [settingsMessage, setSettingsMessage] = useState<string | null>(null);
+  const [settingsMessage, setSettingsMessage] = useState<string | null>(null);
+  const [settingsError, setSettingsError] = useState<string | null>(null);
   const [isChangingPassword, setIsChangingPassword] = useState(false);
-  const progressCircleRef = useRef<SVGCircleElement | null>(null);
 
   useEffect(() => {
     if (!isLoading && (!firebaseUser || userDoc?.role !== "student")) {
@@ -99,24 +122,39 @@ const StudentDashboardPage = () => {
   useEffect(() => {
     if (userDoc?.role !== "student") return;
 
-    // القيد على studentId يضمن ألا يرى الطالب سوى الجلسات المخصّصة له، بدعم من قواعد Firestore الأمنية.
-    // الترتيب حسب createdAt يحدد التسلسل الزمني المستخدم في قفل الجلسات اللاحقة.
+    const db = getFirebaseDb();
     const sessionsQuery = query(
-      collection(getFirebaseDb(), "sessions"),
+      collection(db, "sessions"),
       where("studentId", "==", userDoc.uid),
       orderBy("createdAt", "asc"),
     );
-    const unsubscribe = onSnapshot(sessionsQuery, (snapshot) => {
+    const unsubscribeSessions = onSnapshot(sessionsQuery, (snapshot) => {
       setSessions(
         snapshot.docs.map((docSnapshot) => ({ ...(docSnapshot.data() as SessionDoc), id: docSnapshot.id })),
       );
     });
 
-    const quizzesQuery = query(collection(getFirebaseDb(), "quizzes"), where("studentIds", "array-contains", userDoc.uid));
-    const unsubscribeQuizzes = onSnapshot(quizzesQuery, (snapshot) => setQuizzes(snapshot.docs.map((entry) => entry.data() as QuizDoc)));
+    const quizzesQuery = query(
+      collection(db, "quizzes"),
+      where("studentIds", "array-contains", userDoc.uid),
+    );
+    const unsubscribeQuizzes = onSnapshot(
+      quizzesQuery,
+      (snapshot) => {
+        const published = snapshot.docs
+          .map((entry) => ({ ...(entry.data() as QuizDoc), id: entry.id }))
+          .filter((quiz) => quiz.status !== "draft")
+          .sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
+        setQuizzes(published);
+      },
+      () => {
+        // لو وُجدت مسودة قديمة تحوي studentIds ستُرفض القائمة الكاملة؛ نحمي الواجهة من التوقف.
+        setQuizzes([]);
+      },
+    );
 
     return () => {
-      unsubscribe();
+      unsubscribeSessions();
       unsubscribeQuizzes();
     };
   }, [userDoc]);
@@ -124,9 +162,10 @@ const StudentDashboardPage = () => {
   const handleChangePassword = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setSettingsMessage(null);
+    setSettingsError(null);
 
     if (newPassword !== confirmPassword) {
-      setSettingsMessage("كلمتا المرور غير متطابقتين.");
+      setSettingsError("كلمتا المرور غير متطابقتين.");
       return;
     }
 
@@ -137,103 +176,246 @@ const StudentDashboardPage = () => {
       setConfirmPassword("");
       setSettingsMessage("تم تغيير كلمة المرور بنجاح.");
     } catch (err) {
-      setSettingsMessage(err instanceof Error ? err.message : "تعذر تغيير كلمة المرور.");
+      setSettingsError(err instanceof Error ? err.message : "تعذر تغيير كلمة المرور.");
     } finally {
       setIsChangingPassword(false);
     }
   };
 
+  const filteredSessions = useMemo(() => {
+    const needle = searchTerm.trim().toLowerCase();
+    return sessions.filter((session) => {
+      if (statusFilter === "passed" && !session.quizPassed) return false;
+      if (statusFilter === "watched" && (!session.watchedAt || session.quizPassed)) return false;
+      if (statusFilter === "unwatched" && (session.watchedAt || session.quizPassed)) return false;
+      if (!needle) return true;
+      const breadcrumb = formatCurriculumBreadcrumb(session.curriculum).toLowerCase();
+      return (
+        session.videoTitle.toLowerCase().includes(needle) ||
+        breadcrumb.includes(needle) ||
+        (session.description?.toLowerCase().includes(needle) ?? false) ||
+        formatSessionDate(session).toLowerCase().includes(needle)
+      );
+    });
+  }, [sessions, statusFilter, searchTerm]);
+
+  const curriculumTree = useMemo(() => buildCurriculumTree(filteredSessions), [filteredSessions]);
+
+  const timelineGroups = useMemo(() => {
+    const sorted = [...filteredSessions].sort((a, b) => compareSessionsChronological(a, b, timelineOrder));
+    const grouped: Record<string, SessionWithId[]> = {};
+    sorted.forEach((session) => {
+      const month = formatMonthYear(getSessionTimestamp(session));
+      (grouped[month] ??= []).push(session);
+    });
+    return Object.entries(grouped);
+  }, [filteredSessions, timelineOrder]);
+
+  const nextSuggestedSession = useMemo(() => {
+    const ordered = [...sessions].sort((a, b) => compareSessionsChronological(a, b, "asc"));
+    return (
+      ordered.find((s) => !s.watchedAt) ??
+      ordered.find((s) => !s.quizPassed) ??
+      ordered[ordered.length - 1] ??
+      null
+    );
+  }, [sessions]);
+
   if (isLoading || userDoc?.role !== "student") {
     return (
       <main className="dashboard-shell">
-        <p>جارٍ التحقق من الصلاحيات...</p>
+        <div className="studio-container">
+          <p className="empty-state">جارٍ التحقق من الصلاحيات...</p>
+        </div>
       </main>
     );
   }
 
   const viewedSessions = sessions.filter((session) => session.watchedAt).length;
   const completedSessions = sessions.filter((session) => session.quizPassed).length;
-  const recentThreshold = Date.now() - 7 * 24 * 60 * 60 * 1000;
-  const notifications = [
-    ...sessions.filter((session) => session.createdAt > recentThreshold).map((session) => `جلسة جديدة: ${session.videoTitle}`),
-    ...quizzes.filter((quiz) => (quiz as QuizDoc & { createdAt?: number }).createdAt && (quiz as QuizDoc & { createdAt?: number }).createdAt! > recentThreshold).map((quiz) => `اختبار جديد: ${quiz.title ?? "اختبار مكلّف"}`),
-  ];
-  const curriculumTree = buildCurriculumTree(sessions);
-
-    // Circular-progress geometry
   const progressPct = sessions.length ? Math.round((completedSessions / sessions.length) * 100) : 0;
   const strokeDashoffset = CIRCLE_C - (CIRCLE_C * progressPct) / 100;
 
-  // Drive root folder for this student — read directly from userDoc (no hook needed)
-  const studentDriveFolderId: string | null = userDoc.driveFolderId ?? null;
+  const recentThreshold = Date.now() - 7 * 24 * 60 * 60 * 1000;
+  const notifications = [
+    ...sessions
+      .filter((session) => session.createdAt > recentThreshold)
+      .map((session) => `حصة جديدة: ${session.videoTitle} (${formatSessionDate(session)})`),
+    ...quizzes
+      .filter((quiz) => quiz.createdAt && quiz.createdAt > recentThreshold)
+      .map((quiz) => `اختبار جديد: ${quiz.title || "اختبار مكلّف"}`),
+  ];
+
+  const studentDriveFolderId = userDoc.driveFolderId ?? null;
+  const hasActivePremium = Boolean(
+    userDoc.studentPremiumExpiresAt && userDoc.studentPremiumExpiresAt > Date.now(),
+  );
+
+  const renderSessionRow = (session: SessionWithId, showBreadcrumb = false) => {
+    const isExpanded = expandedSessionId === session.id;
+    const lessonName = session.curriculum?.lesson?.trim();
+    const showLessonSub = Boolean(lessonName && lessonName !== session.videoTitle.trim());
+
+    return (
+      <div key={session.id} id={`session-${session.id}`} className="curriculum-lesson">
+        <button
+          type="button"
+          className={isExpanded ? "curriculum-lesson-row expanded" : "curriculum-lesson-row"}
+          aria-expanded={isExpanded}
+          onClick={() => setExpandedSessionId(isExpanded ? null : session.id)}
+        >
+          <div className="curriculum-lesson-info">
+            <div className="session-card-title-row">
+              {session.sessionOrder && <span className="session-order-pill">#{session.sessionOrder}</span>}
+              <span className="session-title">{session.videoTitle}</span>
+            </div>
+            {(showBreadcrumb || showLessonSub || session.description) && (
+              <span className="curriculum-lesson-sub">
+                {showBreadcrumb
+                  ? formatCurriculumBreadcrumb(session.curriculum)
+                  : showLessonSub
+                    ? `الدرس: ${lessonName}`
+                    : ""}
+                {session.description
+                  ? `${showBreadcrumb || showLessonSub ? " · " : ""}${session.description}`
+                  : ""}
+              </span>
+            )}
+          </div>
+
+          <div className="curriculum-lesson-right">
+            <span className="date-chip" title="تاريخ الحصة">
+              <IconCalendar size={13} />
+              <span>{formatSessionDate(session)}</span>
+            </span>
+            {session.quizPassed ? (
+              <span className="status-pill badge-pass">
+                <IconCheckCircle size={13} />
+                <span>مكتملة</span>
+              </span>
+            ) : session.watchedAt ? (
+              <span className="status-pill badge-watched">
+                <IconEye size={13} />
+                <span>تمت المشاهدة</span>
+              </span>
+            ) : (
+              <span className="status-pill badge-unwatched">
+                <IconClock size={13} />
+                <span>لم تُشاهد</span>
+              </span>
+            )}
+            <IconChevronDown size={17} className={isExpanded ? "chevron-icon rotated" : "chevron-icon"} />
+          </div>
+        </button>
+
+        {isExpanded && (
+          <SessionDetailPanel
+            session={session}
+            studentId={userDoc.uid}
+            studentEmail={userDoc.email}
+            studentPhone={userDoc.phone ?? "—"}
+          />
+        )}
+      </div>
+    );
+  };
 
   return (
-    <main className="student-dark-shell">
-      <header className="student-dark-header">
-        <div>
-          <p className="student-eyebrow">STUDENT DASHBOARD</p>
-          <h1 className="student-heading">مرحبًا، {userDoc.displayName}</h1>
-        </div>
-        <div className="dashboard-header-actions">
-          <Link href="/checkout" className="student-btn-outline">الاشتراك المميّز</Link>
-          <button type="button" className="student-btn-outline" onClick={() => setIsSettingsOpen((previous) => !previous)}>
-            إعدادات الحساب
-          </button>
-          <button
-            type="button"
-            className="student-btn-outline"
-            onClick={async () => {
-              await logoutUser();
-              router.replace("/auth");
-            }}
-          >
-            تسجيل الخروج
-          </button>
+    <main className="dashboard-shell">
+      <header className="studio-topbar">
+        <div className="studio-topbar-inner">
+          <div className="studio-brand-group">
+            <Link href="/" className="studio-wordmark" dir="ltr">
+              EduVault<span>.</span>
+            </Link>
+            <span className="studio-divider" aria-hidden="true" />
+            <div>
+              <h1 className="studio-user-title">مرحبًا، {userDoc.displayName}</h1>
+              <p className="studio-user-sub">{userDoc.gradeLevel ?? "بوابة الطالب التعليمية"}</p>
+            </div>
+          </div>
+
+          <div className="studio-topbar-actions">
+            <Link href="/checkout" className="studio-topbar-btn">
+              <IconAward size={15} />
+              <span>الاشتراك المميّز</span>
+            </Link>
+            <button
+              type="button"
+              className="studio-topbar-btn"
+              onClick={() => setIsSettingsOpen((previous) => !previous)}
+            >
+              <IconSettings size={15} />
+              <span>إعدادات الحساب</span>
+            </button>
+            <button
+              type="button"
+              className="studio-topbar-btn"
+              onClick={async () => {
+                await logoutUser();
+                router.replace("/auth");
+              }}
+            >
+              <IconLogout size={15} />
+              <span>تسجيل الخروج</span>
+            </button>
+          </div>
         </div>
       </header>
 
-      {/* شارة حالة الاشتراك المميّز: تُعرض فقط للطلاب الذين لديهم اشتراك فعلي وغير منتهٍ (studentPremiumExpiresAt)،
-          وليس لكل الطلاب بشكل ثابت، كي لا تُظهر حالة دفع وهمية لمن لم يشترك فعلًا. */}
-                  {userDoc.studentPremiumExpiresAt && userDoc.studentPremiumExpiresAt > Date.now() ? (
-        <div className="student-premium-badge">
-          <p><strong>نوع الباقة الحالية:</strong> باقة التميّز السنوية للرياضيات 🎓</p>
-          <p><strong>قيمة الاشتراك:</strong> 20 دينار أردني / سنوياً 🇯🇴</p>
-          <p><strong>حالة الحساب:</strong> حساب نَشِط ومحمّي بالبصمة 🔐</p>
-        </div>
-      ) : null}
+      <div className="studio-container">
+        {isSettingsOpen && (
+          <section className="panel" style={{ marginBottom: 22 }}>
+            <div className="panel-header">
+              <h2>تغيير كلمة المرور</h2>
+              <button type="button" className="btn-secondary btn-sm" onClick={() => setIsSettingsOpen(false)}>
+                إغلاق
+              </button>
+            </div>
+            <form className="link-form" onSubmit={(event) => void handleChangePassword(event)}>
+              <div className="form-grid-2">
+                <label className="field">
+                  <span>كلمة المرور الجديدة</span>
+                  <input
+                    required
+                    type="password"
+                    minLength={6}
+                    value={newPassword}
+                    onChange={(event) => setNewPassword(event.target.value)}
+                    dir="ltr"
+                  />
+                </label>
+                <label className="field">
+                  <span>تأكيد كلمة المرور</span>
+                  <input
+                    required
+                    type="password"
+                    minLength={6}
+                    value={confirmPassword}
+                    onChange={(event) => setConfirmPassword(event.target.value)}
+                    dir="ltr"
+                  />
+                </label>
+              </div>
+              {settingsError && <p className="auth-error">{settingsError}</p>}
+              {settingsMessage && <p className="form-feedback">{settingsMessage}</p>}
+              <div className="form-actions-row">
+                <button type="submit" className="primary-button" disabled={isChangingPassword}>
+                  {isChangingPassword ? "جارٍ التغيير..." : "حفظ كلمة المرور"}
+                </button>
+              </div>
+            </form>
+          </section>
+        )}
 
-            {isSettingsOpen && (
-        <section className="student-dark-card account-settings-panel">
-          <h2 className="student-card-title">تغيير كلمة المرور</h2>
-          <form className="link-form" onSubmit={(event) => void handleChangePassword(event)}>
-            <label className="field">
-              <span>كلمة المرور الجديدة</span>
-              <input required type="password" minLength={6} value={newPassword} onChange={(event) => setNewPassword(event.target.value)} dir="ltr" />
-            </label>
-            <label className="field">
-              <span>تأكيد كلمة المرور</span>
-              <input required type="password" minLength={6} value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} dir="ltr" />
-            </label>
-            {settingsMessage && <p className="form-feedback">{settingsMessage}</p>}
-            <button type="submit" className="primary-button" disabled={isChangingPassword}>
-              {isChangingPassword ? "جارٍ التغيير..." : "تغيير كلمة المرور"}
-            </button>
-          </form>
-        </section>
-      )}
-
-            <section className="student-dashboard-grid">
-
-        {/* ── Animated Circular Progress Card ── */}
-        <article className="student-dark-card panel-wide student-progress-card">
-          <div className="student-progress-inner">
+        <section className="student-hero-banner" aria-label="ملخص التقدّم">
+          <div className="student-hero-inner">
             <div className="student-progress-ring-wrap">
-              <svg width="136" height="136" viewBox="0 0 136 136" className="student-progress-svg" aria-hidden="true">
-                <circle cx="68" cy="68" r={CIRCLE_R} fill="none" stroke="#1e3a2f" strokeWidth="10" />
+              <svg width="128" height="128" viewBox="0 0 128 128" className="student-progress-svg" aria-hidden="true">
+                <circle cx="64" cy="64" r={CIRCLE_R} fill="none" stroke="rgba(255,255,255,0.12)" strokeWidth="10" />
                 <circle
-                  ref={progressCircleRef}
-                  cx="68"
-                  cy="68"
+                  cx="64"
+                  cy="64"
                   r={CIRCLE_R}
                   fill="none"
                   stroke="#d4ef58"
@@ -241,8 +423,8 @@ const StudentDashboardPage = () => {
                   strokeLinecap="round"
                   strokeDasharray={CIRCLE_C}
                   strokeDashoffset={strokeDashoffset}
-                  transform="rotate(-90 68 68)"
-                  style={{ transition: "stroke-dashoffset 1.2s cubic-bezier(0.34,1.56,0.64,1)" }}
+                  transform="rotate(-90 64 64)"
+                  style={{ transition: "stroke-dashoffset 900ms cubic-bezier(0.22, 1, 0.36, 1)" }}
                 />
               </svg>
               <div className="student-progress-pct-label">
@@ -250,103 +432,307 @@ const StudentDashboardPage = () => {
                 <span className="student-progress-pct-sub">إنجاز</span>
               </div>
             </div>
-            <div className="student-progress-stats">
-              <p className="student-eyebrow">LEARNING STATUS</p>
-              <h2 className="student-card-title">مسار إنجازك</h2>
+
+            <div className="student-hero-content">
+              <h2 className="student-hero-title">مسار إنجازك الدراسي</h2>
+              <p className="student-hero-sub">
+                تابع حصصك المسجلة بالترتيب المنهجي أو حسب تاريخ كل حصة، واختبر فهمك بعد كل درس.
+              </p>
               <div className="student-stat-grid">
-                <div className="student-stat-cell"><strong>{sessions.length}</strong><span>إجمالي الجلسات</span></div>
-                <div className="student-stat-cell"><strong>{viewedSessions}</strong><span>تمت مشاهدتها</span></div>
-                <div className="student-stat-cell"><strong>{completedSessions}</strong><span>تم اجتيازها</span></div>
-                <div className="student-stat-cell student-stat-cell--accent"><strong>{progressPct}%</strong><span>معدل الإنجاز</span></div>
+                <div className="student-stat-cell">
+                  <strong>{sessions.length}</strong>
+                  <span>إجمالي الحصص</span>
+                </div>
+                <div className="student-stat-cell">
+                  <strong>{viewedSessions}</strong>
+                  <span>تمت مشاهدتها</span>
+                </div>
+                <div className="student-stat-cell">
+                  <strong>{completedSessions}</strong>
+                  <span>اختبارات مجتازة</span>
+                </div>
+                <div className="student-stat-cell student-stat-cell--accent">
+                  <strong>{quizzes.length}</strong>
+                  <span>اختبارات متاحة</span>
+                </div>
               </div>
             </div>
           </div>
-        </article>
 
-        {notifications.length > 0 && (
-          <article className="student-dark-card panel-wide student-notification-card">
-            <h2 className="student-card-title">إشعارات جديدة</h2>
-            <ul className="student-notification-list">
-              {notifications.map((notification) => (
-                <li key={notification} className="student-notification-item">{notification}</li>
-              ))}
-            </ul>
-          </article>
-        )}
+          {hasActivePremium && (
+            <div className="student-premium-strip">
+              <IconAward size={16} />
+              <span>
+                <strong>باقة التميّز السنوية نشطة</strong> — صالحة حتى{" "}
+                {formatArabicDate(userDoc.studentPremiumExpiresAt!)} · الحساب محمي ببصمة الجهاز.
+              </span>
+            </div>
+          )}
+        </section>
 
-        {/* ── Real-Time Drive Folder Explorer ── */}
-        {studentDriveFolderId && (
-          <article className="student-dark-card panel-wide">
-            <p className="student-eyebrow">GOOGLE DRIVE</p>
-            <h2 className="student-card-title">مستكشف ملفاتي الدراسية</h2>
-            <p className="student-drive-hint">استعرض مجلداتك: الدوسيات، أوراق العمل، الفيديوهات — مباشرةً من Google Drive.</p>
-            <DriveFolderExplorer rootFolderId={studentDriveFolderId} />
-          </article>
-        )}
-
-        <article className="student-dark-card panel-wide">
-          <h2 className="student-card-title">جلساتي حسب المسار الدراسي</h2>
-          <div className="curriculum-tree">
-            {curriculumTree.map((term) => (
-              <section key={term.label} className="curriculum-term">
-                <h3 className="curriculum-term-title">{term.label}</h3>
-                {term.units.map((unit) => (
-                  <div key={unit.label} className="curriculum-unit">
-                    <p className="curriculum-unit-title">{unit.label}</p>
-                    <div className="curriculum-lesson-list">
-                                            {unit.lessons.map((lesson) =>
-                        lesson.sessions.map((session) => {
-                          const isExpanded = expandedSessionId === session.id;
-                          return (
-                            <div key={session.id} className="curriculum-lesson">
-                              <button
-                                type="button"
-                                className="curriculum-lesson-row student-lesson-row"
-                                disabled={false}
-                                onClick={() => setExpandedSessionId(isExpanded ? null : session.id)}
-                              >
-                                <span className="session-title">{lesson.label}</span>
-                                <span
-                                  className={
-                                    session.quizPassed
-                                      ? "badge badge-pass"
-                                      : session.watchedAt
-                                        ? "badge badge-pending"
-                                        : "badge badge-locked"
-                                  }
-                                >
-                                  {session.quizPassed
-                                    ? "مكتملة"
-                                    : session.watchedAt
-                                      ? "تمت المشاهدة"
-                                      : "لم تُشاهد"}
-                                </span>
-                                <span className="curriculum-lesson-chevron">{isExpanded ? "▾" : "◂"}</span>
-                              </button>
-                              {isExpanded && (
-                                <SessionDetailPanel
-                                  session={session}
-                                  studentId={userDoc.uid}
-                                  studentEmail={userDoc.email}
-                                  studentPhone={userDoc.phone ?? "—"}
-                                />
-                              )}
-                            </div>
-                          );
-                        }),
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </section>
-            ))}
-            {sessions.length === 0 && <p className="empty-state">لم يتم تعيين أي جلسات لك بعد. تواصل مع معلّمك.</p>}
+        {nextSuggestedSession && (
+          <div className="student-continue-bar">
+            <div className="student-continue-info">
+              <span className="student-continue-label">
+                {nextSuggestedSession.watchedAt ? "متابعة الإنجاز" : "الحصة التالية المقترحة"}
+              </span>
+              <span className="student-continue-title">
+                {nextSuggestedSession.videoTitle} · {formatSessionDate(nextSuggestedSession)}
+              </span>
+            </div>
+            <button
+              type="button"
+              className="primary-button"
+              onClick={() => {
+                setExpandedSessionId(nextSuggestedSession.id);
+                window.setTimeout(() => {
+                  document
+                    .getElementById(`session-${nextSuggestedSession.id}`)
+                    ?.scrollIntoView({ behavior: "smooth", block: "center" });
+                }, 60);
+              }}
+            >
+              <IconPlay size={15} />
+              <span>فتح الحصة الآن</span>
+            </button>
           </div>
-        </article>
-      </section>
+        )}
+
+        <section className="dashboard-grid">
+          {notifications.length > 0 && (
+            <article className="panel panel-wide notification-panel">
+              <h2>إشعارات وتحديثات حديثة</h2>
+              <ul className="notification-list">
+                {notifications.map((notification) => (
+                  <li key={notification} className="notification-item">
+                    {notification}
+                  </li>
+                ))}
+              </ul>
+            </article>
+          )}
+
+          <article className="panel panel-wide">
+            <div className="panel-header">
+              <div>
+                <h2>حصصي المسجلة ({sessions.length})</h2>
+                <p className="panel-subtitle">
+                  تنقّل بين الترتيب المنهجي (فصل ← وحدة ← درس) أو الخط الزمني حسب تاريخ كل فيديو.
+                </p>
+              </div>
+              <div className="segmented-control" role="tablist" aria-label="طريقة عرض الحصص">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={viewMode === "curriculum"}
+                  className={viewMode === "curriculum" ? "segmented-btn active" : "segmented-btn"}
+                  onClick={() => setViewMode("curriculum")}
+                >
+                  <IconBook size={14} />
+                  <span>المسار المنهجي</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={viewMode === "timeline"}
+                  className={viewMode === "timeline" ? "segmented-btn active" : "segmented-btn"}
+                  onClick={() => setViewMode("timeline")}
+                >
+                  <IconCalendar size={14} />
+                  <span>التسلسل الزمني</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="filter-toolbar">
+              <div className="student-filter-row">
+                <label className="field">
+                  <span>ابحث في حصصك</span>
+                  <div className="search-input-wrap">
+                    <IconSearch size={15} className="search-input-icon" />
+                    <input
+                      type="search"
+                      value={searchTerm}
+                      onChange={(event) => setSearchTerm(event.target.value)}
+                      placeholder="ابحث باسم الدرس أو الوحدة أو التاريخ..."
+                    />
+                  </div>
+                </label>
+
+                <label className="field">
+                  <span>تصفية حسب الحالة</span>
+                  <select
+                    value={statusFilter}
+                    onChange={(event) => setStatusFilter(event.target.value as StatusFilter)}
+                  >
+                    <option value="all">جميع الحصص ({sessions.length})</option>
+                    <option value="unwatched">لم تُشاهد بعد</option>
+                    <option value="watched">تمت مشاهدتها (بانتظار الاختبار)</option>
+                    <option value="passed">مكتملة ومجتازة</option>
+                  </select>
+                </label>
+              </div>
+
+              {viewMode === "timeline" && (
+                <div className="filter-toolbar-bottom">
+                  <span className="session-group-meta">عرض {filteredSessions.length} حصة مرتبة حسب التاريخ</span>
+                  <button
+                    type="button"
+                    className="btn-secondary btn-sm"
+                    onClick={() => setTimelineOrder((prev) => (prev === "desc" ? "asc" : "desc"))}
+                  >
+                    <IconCalendar size={14} />
+                    <span>{timelineOrder === "desc" ? "الأحدث أولاً" : "الأقدم أولاً"}</span>
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {filteredSessions.length === 0 ? (
+              <p className="empty-state">
+                {sessions.length === 0
+                  ? "لم يتم تعيين أي جلسات لك بعد. تواصل مع معلّمك."
+                  : "لا توجد حصص مطابقة لخيارات البحث الحالية."}
+              </p>
+            ) : viewMode === "curriculum" ? (
+              <div className="curriculum-tree">
+                {curriculumTree.map((term) => {
+                  const isCollapsed = Boolean(collapsedTerms[term.label]);
+                  return (
+                    <section key={term.label} className="curriculum-term-card">
+                      <button
+                        type="button"
+                        className="curriculum-term-header"
+                        aria-expanded={!isCollapsed}
+                        onClick={() =>
+                          setCollapsedTerms((prev) => ({ ...prev, [term.label]: !prev[term.label] }))
+                        }
+                      >
+                        <div className="session-group-title-wrap">
+                          <h3 className="curriculum-term-title">{term.label}</h3>
+                          <span className="session-group-meta">
+                            {term.totalCount} حصة · {term.passedCount} مكتملة
+                          </span>
+                        </div>
+                        <IconChevronDown size={18} className={isCollapsed ? "chevron-icon" : "chevron-icon rotated"} />
+                      </button>
+
+                      {!isCollapsed && (
+                        <div className="curriculum-term-body">
+                          {term.units.map((unit) => (
+                            <div key={unit.label} className="curriculum-unit">
+                              <p className="curriculum-unit-title">
+                                {unit.label} ({unit.sessions.length})
+                              </p>
+                              <div className="curriculum-lesson-list">
+                                {unit.sessions.map((session) => renderSessionRow(session, false))}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </section>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="curriculum-tree">
+                {timelineGroups.map(([monthLabel, monthSessions]) => (
+                  <section key={monthLabel} className="timeline-month-group">
+                    <h3 className="timeline-month-heading">
+                      <IconCalendar size={15} />
+                      <span>{monthLabel}</span>
+                      <span className="session-group-meta">({monthSessions.length} حصة)</span>
+                    </h3>
+                    <div className="curriculum-lesson-list">
+                      {monthSessions.map((session) => renderSessionRow(session, true))}
+                    </div>
+                  </section>
+                ))}
+              </div>
+            )}
+          </article>
+
+          {quizzes.length > 0 && (
+            <article className="panel panel-wide">
+              <div className="panel-header">
+                <div>
+                  <h2>الاختبارات المكلّف بها ({quizzes.length})</h2>
+                  <p className="panel-subtitle">اختباراتك اليومية والشاملة المتاحة لك مباشرة.</p>
+                </div>
+              </div>
+              <ul className="session-list">
+                {quizzes.map((quiz) => {
+                  const linkedSessionId =
+                    quiz.studentSessionMap?.[userDoc.uid] ??
+                    quiz.sessionIds?.find((id) => sessions.some((s) => s.id === id)) ??
+                    (quiz.sessionId && sessions.some((s) => s.id === quiz.sessionId) ? quiz.sessionId : undefined);
+                  const linkedSession = linkedSessionId
+                    ? sessions.find((s) => s.id === linkedSessionId)
+                    : undefined;
+
+                  return (
+                    <li key={quiz.id} className="list-row">
+                      <div className="list-row-info">
+                        <span className="session-title">{quiz.title || "اختبار تفاعلي"}</span>
+                        <span className="status-pill badge-watched">
+                          <IconQuiz size={13} />
+                          <span>{quiz.type === "comprehensive" ? "اختبار شامل" : "اختبار يومي"}</span>
+                        </span>
+                        <span className="student-email">
+                          {quiz.questions.length} سؤال · النجاح من {quiz.passThreshold ?? 100}%
+                        </span>
+                        {linkedSession && (
+                          <span className="breadcrumb-chip">مرتبط بحصة: {linkedSession.videoTitle}</span>
+                        )}
+                        {quiz.createdAt && (
+                          <span className="date-chip">
+                            <IconCalendar size={12} />
+                            <span>{formatArabicDate(quiz.createdAt)}</span>
+                          </span>
+                        )}
+                      </div>
+                      <div className="list-row-actions">
+                        <button
+                          type="button"
+                          className="primary-button btn-sm"
+                          onClick={() => setActiveQuizModal({ quizId: quiz.id, sessionId: linkedSessionId })}
+                        >
+                          <IconQuiz size={14} />
+                          <span>{linkedSession?.quizPassed ? "مراجعة / إعادة الاختبار" : "بدء الاختبار"}</span>
+                        </button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </article>
+          )}
+
+          {studentDriveFolderId && (
+            <article className="panel panel-wide">
+              <div className="panel-header">
+                <div>
+                  <h2>ملفاتي الدراسية على Google Drive</h2>
+                  <p className="panel-subtitle">استعرض الدوسيات وأوراق العمل والمواد المرفقة في مجلدك الخاص.</p>
+                </div>
+              </div>
+              <DriveFolderExplorer rootFolderId={studentDriveFolderId} />
+            </article>
+          )}
+        </section>
+      </div>
+
+      {activeQuizModal && (
+        <QuizModal
+          quizId={activeQuizModal.quizId}
+          sessionId={activeQuizModal.sessionId}
+          studentId={userDoc.uid}
+          onClose={() => setActiveQuizModal(null)}
+        />
+      )}
     </main>
   );
 };
 
 export default StudentDashboardPage;
-

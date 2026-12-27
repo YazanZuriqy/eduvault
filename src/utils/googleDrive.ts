@@ -111,7 +111,7 @@ export const uploadDriveImage = async (token: string, folderId: string, dataUrl:
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ role: "reader", type: "anyone" }),
   });
-  return `https://drive.google.com/uc?export=view&id=${file.id}`;
+  return `https://drive.google.com/thumbnail?id=${file.id}&sz=w1200`;
 };
 
 export interface DriveFileEntry {

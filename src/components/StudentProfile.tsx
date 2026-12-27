@@ -1,23 +1,51 @@
 "use client";
 
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useMemo, useState } from "react";
 import { collection, doc, onSnapshot, query, updateDoc, where } from "firebase/firestore";
 import { getFirebaseDb } from "@/utils/firebase";
 import { allowAdditionalStudentDevice, unbindStudentDevice } from "@/utils/auth";
+import {
+  compareSessionsChronological,
+  formatArabicDate,
+  formatCurriculumBreadcrumb,
+  formatSessionDate,
+} from "@/utils/dates";
+import {
+  IconBook,
+  IconCalendar,
+  IconCheckCircle,
+  IconClock,
+  IconEdit,
+  IconEye,
+  IconPlus,
+  IconQuiz,
+  IconTrash,
+} from "@/components/Icons";
 import DriveFolderExplorer from "@/components/DriveFolderExplorer";
 import type { QuizDoc, SessionDoc, StudentCredentialDoc, UserDoc } from "@/types";
+
+type SessionWithId = SessionDoc & { id: string };
+type QuizWithId = QuizDoc & { id: string };
 
 interface StudentProfileProps {
   student: UserDoc;
   onClose: () => void;
   onAddSession: (student: UserDoc) => void;
   onAddQuiz: (student: UserDoc) => void;
+  onEditSession: (session: SessionWithId) => void;
+  onDeleteSession: (sessionId: string) => void;
+  onEditQuiz: (quizId: string) => void;
 }
 
-type SessionWithId = SessionDoc & { id: string };
-type QuizWithId = QuizDoc & { id: string };
-
-const StudentProfile = ({ student, onClose, onAddSession, onAddQuiz }: StudentProfileProps) => {
+const StudentProfile = ({
+  student,
+  onClose,
+  onAddSession,
+  onAddQuiz,
+  onEditSession,
+  onDeleteSession,
+  onEditQuiz,
+}: StudentProfileProps) => {
   const [displayName, setDisplayName] = useState(student.displayName);
   const [phone, setPhone] = useState(student.phone ?? "");
   const [parentEmail, setParentEmail] = useState(student.parentEmail ?? "");
@@ -25,18 +53,30 @@ const StudentProfile = ({ student, onClose, onAddSession, onAddQuiz }: StudentPr
   const [sessions, setSessions] = useState<SessionWithId[]>([]);
   const [quizzes, setQuizzes] = useState<QuizWithId[]>([]);
   const [credential, setCredential] = useState<StudentCredentialDoc | null>(null);
+  const [sessionView, setSessionView] = useState<"timeline" | "curriculum">("timeline");
   const [isSaving, setIsSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   useEffect(() => {
     const db = getFirebaseDb();
     const unsubscribeSessions = onSnapshot(
       query(collection(db, "sessions"), where("studentId", "==", student.uid)),
-      (snapshot) => setSessions(snapshot.docs.map((entry) => ({ ...(entry.data() as SessionDoc), id: entry.id }))),
+      (snapshot) => {
+        const items = snapshot.docs
+          .map((entry) => ({ ...(entry.data() as SessionDoc), id: entry.id }))
+          .sort((a, b) => compareSessionsChronological(a, b, "desc"));
+        setSessions(items);
+      },
     );
     const unsubscribeQuizzes = onSnapshot(
       query(collection(db, "quizzes"), where("studentIds", "array-contains", student.uid)),
-      (snapshot) => setQuizzes(snapshot.docs.map((entry) => ({ ...(entry.data() as QuizDoc), id: entry.id }))),
+      (snapshot) => {
+        const items = snapshot.docs
+          .map((entry) => ({ ...(entry.data() as QuizDoc), id: entry.id }))
+          .sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
+        setQuizzes(items);
+      },
     );
     const unsubscribeCredential = onSnapshot(doc(db, "studentCredentials", student.uid), (snapshot) => {
       setCredential(snapshot.exists() ? (snapshot.data() as StudentCredentialDoc) : null);
@@ -52,16 +92,17 @@ const StudentProfile = ({ student, onClose, onAddSession, onAddQuiz }: StudentPr
     event.preventDefault();
     setIsSaving(true);
     setMessage(null);
+    setErrorMessage(null);
     try {
       await updateDoc(doc(getFirebaseDb(), "users", student.uid), {
-        displayName,
-        phone: phone || null,
-        parentEmail: parentEmail || null,
-        gradeLevel: gradeLevel || null,
+        displayName: displayName.trim() || student.displayName,
+        phone: phone.trim() || null,
+        parentEmail: parentEmail.trim().toLowerCase() || null,
+        gradeLevel: gradeLevel.trim() || null,
       });
-      setMessage("تم حفظ بيانات الطالب فورًا.");
+      setMessage("تم حفظ بيانات الطالب بنجاح.");
     } catch {
-      setMessage("تعذر حفظ بيانات الطالب.");
+      setErrorMessage("تعذر حفظ بيانات الطالب.");
     } finally {
       setIsSaving(false);
     }
@@ -70,112 +111,283 @@ const StudentProfile = ({ student, onClose, onAddSession, onAddQuiz }: StudentPr
   const handleUnbindDevice = async () => {
     if (!window.confirm("سيفقد الطالب ارتباطه بكل الأجهزة، وسيُعتمد أول جهاز يسجّل الدخول كجهاز أساسي جديد. متابعة؟")) return;
     setMessage(null);
+    setErrorMessage(null);
     try {
       await unbindStudentDevice(student.uid);
       setMessage("تم فك ارتباط الجهاز الحالي. سيُعتمد أول جهاز يسجّل الدخول كجهاز أساسي.");
     } catch {
-      setMessage("تعذر فك ارتباط الجهاز.");
+      setErrorMessage("تعذر فك ارتباط الجهاز.");
     }
   };
 
   const handleAllowSecondaryDevice = async () => {
     setMessage(null);
+    setErrorMessage(null);
     try {
       await allowAdditionalStudentDevice(student.uid);
       setMessage("تم فتح نافذة السماح. أول دخول تالٍ من جهاز مختلف سيُعتمد تلقائيًا كجهاز إضافي.");
     } catch {
-      setMessage("تعذر فتح نافذة السماح.");
+      setErrorMessage("تعذر فتح نافذة السماح.");
     }
   };
 
+  const sessionsByCurriculum = useMemo(() => {
+    const grouped: Record<string, SessionWithId[]> = {};
+    [...sessions]
+      .sort((a, b) => compareSessionsChronological(a, b, "asc"))
+      .forEach((session) => {
+        const key = formatCurriculumBreadcrumb(session.curriculum);
+        (grouped[key] ??= []).push(session);
+      });
+    return Object.entries(grouped);
+  }, [sessions]);
+
+  const watchedCount = sessions.filter((session) => session.watchedAt).length;
   const completedSessions = sessions.filter((session) => session.quizPassed).length;
   const progress = sessions.length ? Math.round((completedSessions / sessions.length) * 100) : 0;
+
+  const renderSessionRow = (session: SessionWithId) => (
+    <li key={session.id} className="session-card-item">
+      <div className="session-card-top">
+        <div className="session-card-main">
+          <div className="session-card-title-row">
+            {session.sessionOrder && <span className="session-order-pill">#{session.sessionOrder}</span>}
+            <span className="session-title">{session.videoTitle}</span>
+            <span className="date-chip">
+              <IconCalendar size={12} />
+              <span>{formatSessionDate(session)}</span>
+            </span>
+          </div>
+          <div className="session-meta-row">
+            {sessionView === "timeline" && (
+              <span className="breadcrumb-chip">{formatCurriculumBreadcrumb(session.curriculum)}</span>
+            )}
+            {session.quizPassed ? (
+              <span className="status-pill badge-pass">
+                <IconCheckCircle size={12} />
+                <span>مكتمل</span>
+              </span>
+            ) : session.watchedAt ? (
+              <span className="status-pill badge-watched">
+                <IconEye size={12} />
+                <span>شوهدت {formatArabicDate(session.watchedAt)}</span>
+              </span>
+            ) : (
+              <span className="status-pill badge-unwatched">
+                <IconClock size={12} />
+                <span>لم تُشاهد</span>
+              </span>
+            )}
+          </div>
+        </div>
+        <div className="list-row-actions">
+          <button type="button" className="btn-secondary btn-sm" onClick={() => onEditSession(session)}>
+            <IconEdit size={13} />
+            <span>تعديل</span>
+          </button>
+          <button type="button" className="btn-danger btn-sm" onClick={() => onDeleteSession(session.id)}>
+            <IconTrash size={13} />
+          </button>
+        </div>
+      </div>
+    </li>
+  );
 
   return (
     <section className="student-profile" aria-label={`ملف ${student.displayName}`}>
       <header className="student-profile-header">
         <div>
-          <p className="dashboard-eyebrow">STUDENT FILE</p>
-          <h2>{student.displayName}</h2>
-          <p>{student.email}</p>
+          <h2>ملف الطالب: {student.displayName}</h2>
+          <p className="student-profile-header-meta">
+            <bdi dir="ltr">{student.email}</bdi>
+            {student.gradeLevel ? ` · ${student.gradeLevel}` : ""}
+          </p>
         </div>
-        <button type="button" className="logout-button" onClick={onClose}>إغلاق الملف</button>
+        <button type="button" className="btn-secondary" onClick={onClose}>
+          إغلاق الملف
+        </button>
       </header>
 
       <div className="student-report-grid">
-        <div><strong>{sessions.length}</strong><span>جلسات مخصصة</span></div>
-        <div><strong>{completedSessions}</strong><span>اختبارات مجتازة</span></div>
-        <div><strong>{quizzes.length}</strong><span>اختبارات مكلّف بها</span></div>
-        <div><strong>{progress}%</strong><span>نسبة الإنجاز</span></div>
+        <div>
+          <strong>{sessions.length}</strong>
+          <span>حصص مخصصة</span>
+        </div>
+        <div>
+          <strong>{watchedCount}</strong>
+          <span>تمت مشاهدتها</span>
+        </div>
+        <div>
+          <strong>{completedSessions}</strong>
+          <span>اختبارات مجتازة</span>
+        </div>
+        <div>
+          <strong>{progress}%</strong>
+          <span>نسبة الإنجاز</span>
+        </div>
       </div>
+
       <div className="student-profile-actions">
-        <button type="button" className="primary-button" onClick={() => onAddSession(student)}>رفع جلسة لهذا الطالب</button>
-        <button type="button" className="logout-button" onClick={() => onAddQuiz(student)}>إضافة اختبار لهذا الطالب</button>
+        <button type="button" className="primary-button" onClick={() => onAddSession(student)}>
+          <IconPlus size={15} />
+          <span>ربط حصة فيديو لهذا الطالب</span>
+        </button>
+        <button type="button" className="btn-secondary" onClick={() => onAddQuiz(student)}>
+          <IconQuiz size={15} />
+          <span>بناء اختبار لهذا الطالب</span>
+        </button>
       </div>
 
       <div className="student-profile-columns">
         <form className="link-form" onSubmit={(event) => void handleSave(event)}>
-          <h3>بيانات الحساب</h3>
-          <label className="field"><span>الاسم</span><input value={displayName} onChange={(event) => setDisplayName(event.target.value)} /></label>
-          <label className="field"><span>رقم الهاتف</span><input value={phone} onChange={(event) => setPhone(event.target.value)} dir="ltr" /></label>
-          <label className="field"><span>بريد ولي الأمر</span><input value={parentEmail} onChange={(event) => setParentEmail(event.target.value)} dir="ltr" /></label>
-          <label className="field"><span>المرحلة الدراسية</span><input value={gradeLevel} onChange={(event) => setGradeLevel(event.target.value)} /></label>
-          <label className="field"><span>معرّف ملف Drive</span><input value={student.driveFolderId ?? "لم يُنشأ بعد"} readOnly dir="ltr" /></label>
+          <h3>بيانات الحساب والأجهزة</h3>
+          <label className="field">
+            <span>الاسم الكامل</span>
+            <input value={displayName} onChange={(event) => setDisplayName(event.target.value)} />
+          </label>
+          <label className="field">
+            <span>رقم الهاتف</span>
+            <input value={phone} onChange={(event) => setPhone(event.target.value)} dir="ltr" />
+          </label>
+          <label className="field">
+            <span>بريد ولي الأمر</span>
+            <input value={parentEmail} onChange={(event) => setParentEmail(event.target.value)} dir="ltr" />
+          </label>
+          <label className="field">
+            <span>المرحلة الدراسية</span>
+            <input value={gradeLevel} onChange={(event) => setGradeLevel(event.target.value)} />
+          </label>
+          <label className="field">
+            <span>معرّف مجلد Google Drive</span>
+            <input value={student.driveFolderId ?? "لم يُنشأ بعد"} readOnly dir="ltr" />
+          </label>
+
           {student.studentCode && (
             <div className="activation-code-box">
               <span>رمز الطالب</span>
               <code dir="ltr">{student.studentCode}</code>
             </div>
           )}
+
           {credential?.activationCode && (
             <div className="activation-code-box">
-              <span>كلمة المرور المؤقتة (حساب قديم)</span>
+              <span>كلمة المرور المؤقتة (حساب سابق)</span>
               <code dir="ltr">{credential.activationCode}</code>
-              <small>تُستخدم مرة واحدة فقط عند أول دخول، ثم يختار الطالب كلمة مروره الخاصة.</small>
+              <small>تُستخدم مرة واحدة عند أول دخول، ثم يختار الطالب كلمة مروره الخاصة.</small>
             </div>
           )}
+
           <div className="device-status-grid">
             <div className="device-status-row">
               <span>الجهاز الأساسي</span>
-              <span>{student.primaryDeviceId ?? student.deviceId ? "مرتبط" : "غير مرتبط"}</span>
+              <strong>{student.primaryDeviceId ?? student.deviceId ? "مرتبط" : "غير مرتبط"}</strong>
             </div>
             <div className="device-status-row">
               <span>الجهاز الإضافي</span>
-              <span>{student.secondaryDeviceId ? "مرتبط" : student.secondaryDeviceWindowOpen ? "بانتظار أول دخول" : "—"}</span>
+              <strong>
+                {student.secondaryDeviceId
+                  ? "مرتبط"
+                  : student.secondaryDeviceWindowOpen
+                    ? "بانتظار أول دخول"
+                    : "غير مفعل"}
+              </strong>
             </div>
           </div>
+
           <div className="device-control">
-            <button type="button" className="logout-button" onClick={() => void handleUnbindDevice()}>فكّ ارتباط الجهاز الحالي</button>
-            <button type="button" className="logout-button" onClick={() => void handleAllowSecondaryDevice()}>السماح بجهاز إضافي</button>
+            <button type="button" className="btn-secondary btn-sm" onClick={() => void handleUnbindDevice()}>
+              فكّ ارتباط الأجهزة
+            </button>
+            <button type="button" className="btn-secondary btn-sm" onClick={() => void handleAllowSecondaryDevice()}>
+              السماح بجهاز إضافي
+            </button>
           </div>
+
+          {errorMessage && <p className="auth-error">{errorMessage}</p>}
           {message && <p className="form-feedback">{message}</p>}
-          <button className="primary-button" type="submit" disabled={isSaving}>{isSaving ? "جارٍ الحفظ..." : "حفظ البيانات"}</button>
+
+          <button className="primary-button" type="submit" disabled={isSaving}>
+            {isSaving ? "جارٍ الحفظ..." : "حفظ بيانات الطالب"}
+          </button>
         </form>
 
         <div className="student-activity">
-          <h3>الجلسات والاختبارات</h3>
-          <ul className="session-list">
-            {sessions.map((session) => (
-              <li key={session.id} className="list-row">
-                <div className="list-row-info">
-                  <span className="session-title">{session.videoTitle}</span>
-                  <span className={session.quizPassed ? "badge badge-pass" : "badge badge-pending"}>{session.quizPassed ? "مكتمل" : "بانتظار الاختبار"}</span>
+          <div className="quiz-library-header">
+            <h3>الحصص المسجلة ({sessions.length})</h3>
+            <div className="segmented-control" role="tablist" aria-label="عرض حصص الطالب">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={sessionView === "timeline"}
+                className={sessionView === "timeline" ? "segmented-btn active" : "segmented-btn"}
+                onClick={() => setSessionView("timeline")}
+              >
+                <IconCalendar size={13} />
+                <span>بالتاريخ</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={sessionView === "curriculum"}
+                className={sessionView === "curriculum" ? "segmented-btn active" : "segmented-btn"}
+                onClick={() => setSessionView("curriculum")}
+              >
+                <IconBook size={13} />
+                <span>بالمسار</span>
+              </button>
+            </div>
+          </div>
+
+          {sessions.length === 0 ? (
+            <p className="empty-state">لا توجد جلسات مخصصة لهذا الطالب بعد.</p>
+          ) : sessionView === "timeline" ? (
+            <ul className="session-list">{sessions.map(renderSessionRow)}</ul>
+          ) : (
+            <div className="session-manager">
+              {sessionsByCurriculum.map(([path, items]) => (
+                <div key={path} className="session-subgroup">
+                  <p className="session-subgroup-title">
+                    {path} ({items.length})
+                  </p>
+                  <ul className="session-list">{items.map(renderSessionRow)}</ul>
                 </div>
-              </li>
-            ))}
-            {sessions.length === 0 && <li className="empty-state">لا توجد جلسات لهذا الطالب.</li>}
-          </ul>
-          <ul className="session-list">
-            {quizzes.map((quiz) => (
-              <li key={quiz.id} className="list-row">
-                <div className="list-row-info">
-                  <span className="session-title">{quiz.title ?? "اختبار بلا عنوان"}</span>
-                  <span className="student-email">{quiz.type === "comprehensive" ? "اختبار شامل" : "اختبار يومي"}</span>
-                </div>
-              </li>
-            ))}
-            {quizzes.length === 0 && <li className="empty-state">لا توجد اختبارات مكلّف بها بعد.</li>}
-          </ul>
+              ))}
+            </div>
+          )}
+
+          <h3>الاختبارات المكلّف بها ({quizzes.length})</h3>
+          {quizzes.length === 0 ? (
+            <p className="empty-state">لا توجد اختبارات مكلّف بها هذا الطالب بعد.</p>
+          ) : (
+            <ul className="session-list">
+              {quizzes.map((quiz) => (
+                <li key={quiz.id} className="list-row">
+                  <div className="list-row-info">
+                    <span className="session-title">{quiz.title || "اختبار بلا عنوان"}</span>
+                    <span className={quiz.status === "draft" ? "status-pill badge-draft" : "status-pill badge-pass"}>
+                      {quiz.status === "draft" ? "مسودة" : "منشور"}
+                    </span>
+                    <span className="student-email">
+                      {quiz.type === "comprehensive" ? "شامل" : "يومي"} · {quiz.questions.length} سؤال
+                    </span>
+                    {quiz.createdAt && (
+                      <span className="date-chip">
+                        <IconCalendar size={12} />
+                        <span>{formatArabicDate(quiz.createdAt)}</span>
+                      </span>
+                    )}
+                  </div>
+                  <div className="list-row-actions">
+                    <button type="button" className="btn-secondary btn-sm" onClick={() => onEditQuiz(quiz.id)}>
+                      <IconEdit size={13} />
+                      <span>تحرير</span>
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+
           {student.driveFolderId && (
             <>
               <h3>ملفات الطالب على Google Drive</h3>

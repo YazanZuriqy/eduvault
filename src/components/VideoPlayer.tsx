@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { extractDriveFileId } from "@/utils/media";
 
 interface VideoPlayerProps {
   driveFileId: string;
@@ -12,19 +13,6 @@ interface WatermarkPosition {
   top: number;
   left: number;
 }
-
-// المعلّم أحيانًا يلصق رابط Drive الكامل بدل المعرّف وحده؛ هذه الدالة تستخرج المعرّف من كلتا الصيغتين.
-const extractDriveFileId = (value: string): string => {
-  const trimmed = value.trim();
-  const patterns = [/\/d\/([a-zA-Z0-9_-]+)/, /[?&]id=([a-zA-Z0-9_-]+)/];
-
-  for (const pattern of patterns) {
-    const match = trimmed.match(pattern);
-    if (match) return match[1];
-  }
-
-  return trimmed;
-};
 
 // لا توجد دالة سحابية لبث ملف Drive على خطة Spark، فيُعرض مباشرة عبر رابط معاينة Drive الرسمي
 // (بديل الأنبوب الآمن السابق). ضبط مشاركة الملف كـ"عارض فقط" مع منع النسخ يتم يدويًا من Google Drive.

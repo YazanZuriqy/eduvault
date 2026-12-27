@@ -123,9 +123,9 @@ const TeacherInviteManager = () => {
                 <code className="student-code-badge" dir="ltr">{invite.code}</code>
               </div>
               <div className="list-row-actions">
-                <button type="button" className="logout-button" onClick={() => void navigator.clipboard.writeText(invite.code)}>نسخ</button>
-                <a className="logout-button" href={buildTeacherInviteMailto(invite.email, invite.code)}>إرسال</a>
-                <button type="button" className="logout-button" onClick={() => void handleDeleteInvite(invite.code)}>حذف</button>
+                  <button type="button" className="btn-secondary btn-sm" onClick={() => void navigator.clipboard.writeText(invite.code)}>نسخ</button>
+                  <a className="btn-secondary btn-sm" href={buildTeacherInviteMailto(invite.email, invite.code)}>إرسال</a>
+                  <button type="button" className="btn-danger btn-sm" onClick={() => void handleDeleteInvite(invite.code)}>حذف</button>
               </div>
             </li>
           ))}

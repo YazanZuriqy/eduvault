@@ -151,9 +151,12 @@ const AuthPage = () => {
   if (isLoading || (firebaseUser && userDoc && !needsActivation)) {
     return (
       <main className="auth-page">
-        <div className="auth-glow" aria-hidden="true" />
         <div className="auth-card">
-          <p className="auth-eyebrow">EDUVAULT ACCESS</p>
+          <div className="auth-brand-row">
+            <Link href="/" className="auth-brand-link" dir="ltr">
+              EduVault<span className="landing-brand-dot">.</span>
+            </Link>
+          </div>
           <p className="quiz-hint">جارٍ التحقق من الجلسة...</p>
         </div>
       </main>
@@ -163,9 +166,12 @@ const AuthPage = () => {
   if (needsActivation) {
     return (
       <main className="auth-page">
-        <div className="auth-glow" aria-hidden="true" />
         <div className="auth-card">
-          <p className="auth-eyebrow">FIRST ACCESS</p>
+          <div className="auth-brand-row">
+            <Link href="/" className="auth-brand-link" dir="ltr">
+              EduVault<span className="landing-brand-dot">.</span>
+            </Link>
+          </div>
           <h1>تفعيل حساب الطالب</h1>
           <p className="quiz-hint">تم التحقق من رمز التفعيل وربط هذا الجهاز بالحساب. اختر الآن كلمة مرورك الخاصة.</p>
           <form className="auth-form" onSubmit={(event) => void handleActivation(event)}>
@@ -181,9 +187,15 @@ const AuthPage = () => {
 
   return (
     <main className="auth-page">
-      <div className="auth-glow" aria-hidden="true" />
       <div className="auth-card">
-        <p className="auth-eyebrow">EDUVAULT ACCESS</p>
+        <div className="auth-brand-row">
+          <Link href="/" className="auth-brand-link" dir="ltr">
+            EduVault<span className="landing-brand-dot">.</span>
+          </Link>
+          <Link href="/" className="auth-home-link">
+            الصفحة الرئيسية
+          </Link>
+        </div>
         <h1>{mode === "login" ? "تسجيل الدخول" : mode === "register" ? "تسجيل معلّم جديد" : "تسجيل حساب طالب"}</h1>
 
         <div className="auth-tabs" role="tablist" aria-label="نوع العملية">
@@ -342,13 +354,9 @@ const AuthPage = () => {
         )}
       </div>
 
-      {/* Parents Portal link */}
-      <p style={{ textAlign: "center", marginTop: 16 }}>
-        <Link
-          href="/parent"
-          style={{ color: "#78c8d1", fontSize: 13, textDecoration: "underline" }}
-        >
-          بوابة ولي الأمر — متابعة تقدم الطالب
+      <p className="auth-parent-footer">
+        <Link href="/parent" className="auth-parent-link">
+          بوابة ولي الأمر: متابعة تقدم الطالب
         </Link>
       </p>
 

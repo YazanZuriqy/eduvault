@@ -4,16 +4,27 @@ import { type FormEvent, useEffect, useState } from "react";
 import { collection, deleteDoc, doc, onSnapshot, query, where } from "firebase/firestore";
 import { FirebaseError } from "firebase/app";
 import { getFirebaseDb } from "@/utils/firebase";
-import { createStudentAccountDirect, createStudentInvite, deleteStudentAccount, translateFirebaseError } from "@/utils/auth";
+import {
+  createStudentAccountDirect,
+  createStudentInvite,
+  deleteStudentAccount,
+  translateFirebaseError,
+} from "@/utils/auth";
 import { createStudentDriveFolder, isGoogleDriveConfigured, requestGoogleDriveToken } from "@/utils/googleDrive";
+import { IconCopy, IconLock, IconSearch, IconTrash, IconUnlock, IconUsers } from "@/components/Icons";
 import StudentProfile from "@/components/StudentProfile";
-import type { StudentInviteDoc, UserDoc } from "@/types";
+import type { SessionDoc, StudentInviteDoc, UserDoc } from "@/types";
+
+type SessionWithId = SessionDoc & { id: string };
 
 interface StudentManagerProps {
   students: UserDoc[];
   isOwner?: boolean;
   onAddSession: (student: UserDoc) => void;
   onAddQuiz: (student: UserDoc) => void;
+  onEditSession: (session: SessionWithId) => void;
+  onDeleteSession: (sessionId: string) => void;
+  onEditQuiz: (quizId: string) => void;
 }
 
 interface GeneratedInvite {
@@ -22,8 +33,6 @@ interface GeneratedInvite {
   displayName: string;
 }
 
-// رابط بريد جاهز (mailto) يفتح تطبيق بريد المعلّم نفسه برسالة معبّأة مسبقًا — يعمل فورًا بلا أي
-// خادم أو مفاتيح API، بانتظار تفعيل الإرسال التلقائي عبر دالة سحابية لاحقًا.
 const buildInviteMailto = (email: string, name: string, code: string): string => {
   const subject = encodeURIComponent("رمز تسجيل حسابك في EduVault");
   const body = encodeURIComponent(
@@ -32,7 +41,15 @@ const buildInviteMailto = (email: string, name: string, code: string): string =>
   return `mailto:${email}?subject=${subject}&body=${body}`;
 };
 
-const StudentManager = ({ students, isOwner, onAddSession, onAddQuiz }: StudentManagerProps) => {
+const StudentManager = ({
+  students,
+  isOwner,
+  onAddSession,
+  onAddQuiz,
+  onEditSession,
+  onDeleteSession,
+  onEditQuiz,
+}: StudentManagerProps) => {
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
@@ -47,8 +64,13 @@ const StudentManager = ({ students, isOwner, onAddSession, onAddQuiz }: StudentM
   const [deletingUid, setDeletingUid] = useState<string | null>(null);
   const [gradeFilter, setGradeFilter] = useState("all");
   const [searchTerm, setSearchTerm] = useState("");
-  const [selectedStudent, setSelectedStudent] = useState<UserDoc | null>(null);
+  const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
   const [pendingInvites, setPendingInvites] = useState<StudentInviteDoc[]>([]);
+
+  const selectedStudent = selectedStudentId
+    ? students.find((student) => student.uid === selectedStudentId) ?? null
+    : null;
+
   const gradeLevels = [...new Set(students.map((student) => student.gradeLevel).filter(Boolean))] as string[];
   const searchNeedle = searchTerm.trim().toLowerCase();
   const visibleStudents = students
@@ -57,13 +79,9 @@ const StudentManager = ({ students, isOwner, onAddSession, onAddQuiz }: StudentM
       (student) =>
         !searchNeedle ||
         student.displayName.toLowerCase().includes(searchNeedle) ||
-        student.email.toLowerCase().includes(searchNeedle),
+        student.email.toLowerCase().includes(searchNeedle) ||
+        (student.studentCode?.toLowerCase().includes(searchNeedle) ?? false),
     );
-
-  useEffect(() => {
-    if (!selectedStudent) return;
-    setSelectedStudent(students.find((student) => student.uid === selectedStudent.uid) ?? null);
-  }, [students, selectedStudent]);
 
   useEffect(() => {
     const invitesQuery = query(collection(getFirebaseDb(), "studentInvites"), where("used", "==", false));
@@ -94,7 +112,9 @@ const StudentManager = ({ students, isOwner, onAddSession, onAddQuiz }: StudentM
           gradeLevel: gradeLevel || undefined,
           driveFolderId,
         });
-        setSuccessMessage("تم إنشاء حساب الطالب مباشرةً وفعّلًا (اشتراك مميّز لسنة)، وأُرسل رابط تعيين كلمة المرور إلى بريده مباشرةً.");
+        setSuccessMessage(
+          "تم إنشاء حساب الطالب مباشرةً وتفعيله (اشتراك مميّز لسنة)، وأُرسل رابط تعيين كلمة المرور إلى بريده.",
+        );
       } else {
         const invite = await createStudentInvite({
           email,
@@ -137,6 +157,7 @@ const StudentManager = ({ students, isOwner, onAddSession, onAddQuiz }: StudentM
 
     try {
       await deleteStudentAccount(studentUid);
+      if (selectedStudentId === studentUid) setSelectedStudentId(null);
     } catch {
       setFeedback("تعذر حذف الطالب. حاول مرة أخرى.");
     } finally {
@@ -146,120 +167,94 @@ const StudentManager = ({ students, isOwner, onAddSession, onAddQuiz }: StudentM
 
   return (
     <div className="student-manager">
-      <form className="link-form" onSubmit={(event) => void handleCreate(event)}>
-        <label className="field">
-          <span>اسم الطالب الكامل</span>
-          <input
-            required
-            type="text"
-            value={displayName}
-            onChange={(event) => setDisplayName(event.target.value)}
-            placeholder="مثال: سارة أحمد"
-          />
-        </label>
-
-        <label className="field">
-          <span>البريد الإلكتروني</span>
-          <input
-            required
-            type="email"
-            value={email}
-            onChange={(event) => setEmail(event.target.value)}
-            placeholder="student@example.com"
-            dir="ltr"
-          />
-        </label>
-
-        <label className="field">
-          <span>رقم الهاتف (يُستخدم في العلامة المائية للفيديو)</span>
-          <input
-            required
-            type="tel"
-            value={phone}
-            onChange={(event) => setPhone(event.target.value)}
-            placeholder="05xxxxxxxx"
-            dir="ltr"
-          />
-        </label>
-
-        <label className="field">
-          <span>بريد ولي الأمر (اختياري)</span>
-          <input
-            type="email"
-            value={parentEmail}
-            onChange={(event) => setParentEmail(event.target.value)}
-            placeholder="parent@example.com"
-            dir="ltr"
-          />
-        </label>
-
-        <label className="field">
-          <span>المرحلة الدراسية</span>
-          <input
-            type="text"
-            value={gradeLevel}
-            onChange={(event) => setGradeLevel(event.target.value)}
-            placeholder="مثال: الصف العاشر"
-          />
-        </label>
-
-        <label className="checkbox-field">
-          <input
-            type="checkbox"
-            checked={createDriveFolder}
-            disabled={!isGoogleDriveConfigured()}
-            onChange={(event) => setCreateDriveFolder(event.target.checked)}
-          />
-          <span>
-            {isGoogleDriveConfigured()
-              ? "إنشاء مجلد Google Drive باسم الطالب والمرحلة"
-              : "أضف Google Client ID لتفعيل إنشاء مجلد Drive تلقائيًا"}
-          </span>
-        </label>
-
-        {isOwner && (
-          <label className="checkbox-field">
-            <input type="checkbox" checked={createDirect} onChange={(event) => setCreateDirect(event.target.checked)} />
-            <span>إنشاء الحساب مباشرة وتفعيله فورًا (تخطي رمز التسجيل) — للمالك فقط، ويمنح سنة اشتراك مميّز تلقائيًا</span>
-          </label>
-        )}
-
-        <p className="quiz-hint">
-          {isOwner && createDirect
-            ? "سيُنشأ الحساب فورًا ونشطًا بالكامل، ويصل الطالب رابط Firebase الرسمي لتعيين كلمة مروره — لن تراها أنت إطلاقًا."
-            : "سيتولّد رمز تسجيل فريد للطالب — يُكمل هو تسجيل حسابه بنفسه ويختار كلمة مروره الخاصة من صفحة الدخول، فلا يعرف أحد غيره كلمة مروره الحقيقية."}
-        </p>
-
-        {feedback && <p className="auth-error">{feedback}</p>}
-        {successMessage && <p className="form-feedback">{successMessage}</p>}
-
-        <button type="submit" className="primary-button" disabled={isCreating}>
-          {isCreating ? "جارٍ الإنشاء..." : isOwner && createDirect ? "إنشاء الحساب مباشرة" : "توليد رمز تسجيل للطالب"}
-        </button>
-      </form>
-
-      {generatedInvite && (
-        <div className="generated-credentials">
-          <p>تم توليد رمز التسجيل بنجاح. أرسله للطالب ليكمل تسجيله بنفسه:</p>
-          <div className="credential-row">
-            <span>البريد:</span>
-            <code dir="ltr">{generatedInvite.email}</code>
-          </div>
-          <div className="credential-row">
-            <span>رمز التسجيل:</span>
-            <code dir="ltr">{generatedInvite.code}</code>
-            <button type="button" className="logout-button" onClick={() => void navigator.clipboard.writeText(generatedInvite.code)}>
-              نسخ
-            </button>
-            <a className="logout-button" href={buildInviteMailto(generatedInvite.email, generatedInvite.displayName, generatedInvite.code)}>
-              إرسال بالبريد
-            </a>
-          </div>
-          <button type="button" className="logout-button" onClick={() => setGeneratedInvite(null)}>
-            إغلاق
-          </button>
-        </div>
+      {selectedStudent && (
+        <StudentProfile
+          key={selectedStudent.uid}
+          student={selectedStudent}
+          onClose={() => setSelectedStudentId(null)}
+          onAddSession={onAddSession}
+          onAddQuiz={onAddQuiz}
+          onEditSession={onEditSession}
+          onDeleteSession={onDeleteSession}
+          onEditQuiz={onEditQuiz}
+        />
       )}
+
+      <div className="filter-toolbar">
+        <div className="student-filter-row">
+          <label className="field">
+            <span>بحث بالاسم أو البريد أو الرمز</span>
+            <div className="search-input-wrap">
+              <IconSearch size={15} className="search-input-icon" />
+              <input
+                type="search"
+                value={searchTerm}
+                onChange={(event) => setSearchTerm(event.target.value)}
+                placeholder="اكتب للبحث عن طالب..."
+              />
+            </div>
+          </label>
+          <label className="field">
+            <span>تصفية حسب المرحلة الدراسية</span>
+            <select value={gradeFilter} onChange={(event) => setGradeFilter(event.target.value)}>
+              <option value="all">كل المراحل ({students.length})</option>
+              {gradeLevels.map((grade) => (
+                <option key={grade} value={grade}>
+                  {grade}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+      </div>
+
+      <ul className="student-list student-manager-list">
+        {visibleStudents.map((student) => {
+          const isBound = Boolean(student.primaryDeviceId ?? student.deviceId);
+          return (
+            <li key={student.uid} className="list-row">
+              <div className="list-row-info">
+                <span className="student-name">{student.displayName}</span>
+                <span className="student-email">
+                  <bdi dir="ltr">{student.email}</bdi>
+                  {student.gradeLevel ? ` · ${student.gradeLevel}` : ""}
+                </span>
+                {student.studentCode && (
+                  <code className="student-code-badge" dir="ltr">
+                    {student.studentCode}
+                  </code>
+                )}
+                <span className={isBound ? "status-pill badge-pass" : "status-pill badge-unwatched"}>
+                  {isBound ? <IconLock size={13} /> : <IconUnlock size={13} />}
+                  <span>{isBound ? "مرتبط بجهاز" : "بلا جهاز"}</span>
+                </span>
+              </div>
+              <div className="list-row-actions">
+                <button
+                  type="button"
+                  className={selectedStudentId === student.uid ? "btn-emerald btn-sm" : "btn-secondary btn-sm"}
+                  onClick={() => setSelectedStudentId(student.uid)}
+                >
+                  <IconUsers size={14} />
+                  <span>فتح الملف</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn-danger btn-sm"
+                  disabled={deletingUid === student.uid}
+                  onClick={() => void handleDelete(student.uid, student.displayName)}
+                >
+                  <IconTrash size={14} />
+                  <span>{deletingUid === student.uid ? "جارٍ الحذف..." : "حذف"}</span>
+                </button>
+              </div>
+            </li>
+          );
+        })}
+        {visibleStudents.length === 0 && (
+          <li className="empty-state">لا يوجد طلاب مطابقون للبحث أو التصفية الحالية.</li>
+        )}
+      </ul>
 
       {pendingInvites.length > 0 && (
         <div className="pending-invites">
@@ -269,13 +264,36 @@ const StudentManager = ({ students, isOwner, onAddSession, onAddQuiz }: StudentM
               <li key={invite.code} className="list-row">
                 <div className="list-row-info">
                   <span className="student-name">{invite.displayName}</span>
-                  <span className="student-email">{invite.email}</span>
-                  <code className="student-code-badge" dir="ltr">{invite.code}</code>
+                  <span className="student-email">
+                    <bdi dir="ltr">{invite.email}</bdi>
+                  </span>
+                  <code className="student-code-badge" dir="ltr">
+                    {invite.code}
+                  </code>
                 </div>
                 <div className="list-row-actions">
-                  <button type="button" className="logout-button" onClick={() => void navigator.clipboard.writeText(invite.code)}>نسخ</button>
-                  <a className="logout-button" href={buildInviteMailto(invite.email, invite.displayName, invite.code)}>إرسال</a>
-                  <button type="button" className="logout-button" onClick={() => void handleDeleteInvite(invite.code)}>حذف</button>
+                  <button
+                    type="button"
+                    className="btn-secondary btn-sm"
+                    onClick={() => void navigator.clipboard.writeText(invite.code)}
+                  >
+                    <IconCopy size={13} />
+                    <span>نسخ</span>
+                  </button>
+                  <a
+                    className="btn-secondary btn-sm"
+                    href={buildInviteMailto(invite.email, invite.displayName, invite.code)}
+                  >
+                    إرسال بالبريد
+                  </a>
+                  <button
+                    type="button"
+                    className="btn-danger btn-sm"
+                    onClick={() => void handleDeleteInvite(invite.code)}
+                  >
+                    <IconTrash size={13} />
+                    <span>حذف</span>
+                  </button>
                 </div>
               </li>
             ))}
@@ -283,46 +301,146 @@ const StudentManager = ({ students, isOwner, onAddSession, onAddQuiz }: StudentM
         </div>
       )}
 
-      <ul className="student-list">
-        <li className="student-filter-row">
-          <label className="field">
-            <span>بحث بالاسم أو البريد</span>
-            <input type="search" value={searchTerm} onChange={(event) => setSearchTerm(event.target.value)} placeholder="اكتب للبحث..." />
+      <div className="quiz-library-card">
+        <div className="quiz-library-header">
+          <h3>إضافة طالب جديد</h3>
+        </div>
+
+        <form className="link-form" onSubmit={(event) => void handleCreate(event)}>
+          <div className="form-grid-2">
+            <label className="field">
+              <span>اسم الطالب الكامل</span>
+              <input
+                required
+                type="text"
+                value={displayName}
+                onChange={(event) => setDisplayName(event.target.value)}
+                placeholder="مثال: سارة أحمد"
+              />
+            </label>
+
+            <label className="field">
+              <span>البريد الإلكتروني</span>
+              <input
+                required
+                type="email"
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+                placeholder="student@example.com"
+                dir="ltr"
+              />
+            </label>
+          </div>
+
+          <div className="form-grid-3">
+            <label className="field">
+              <span>رقم الهاتف (للعلامة المائية)</span>
+              <input
+                required
+                type="tel"
+                value={phone}
+                onChange={(event) => setPhone(event.target.value)}
+                placeholder="07xxxxxxxx"
+                dir="ltr"
+              />
+            </label>
+
+            <label className="field">
+              <span>بريد ولي الأمر (اختياري)</span>
+              <input
+                type="email"
+                value={parentEmail}
+                onChange={(event) => setParentEmail(event.target.value)}
+                placeholder="parent@example.com"
+                dir="ltr"
+              />
+            </label>
+
+            <label className="field">
+              <span>المرحلة الدراسية</span>
+              <input
+                type="text"
+                value={gradeLevel}
+                onChange={(event) => setGradeLevel(event.target.value)}
+                placeholder="مثال: الأول ثانوي علمي"
+              />
+            </label>
+          </div>
+
+          <label className="checkbox-field">
+            <input
+              type="checkbox"
+              checked={createDriveFolder}
+              disabled={!isGoogleDriveConfigured()}
+              onChange={(event) => setCreateDriveFolder(event.target.checked)}
+            />
+            <span>
+              {isGoogleDriveConfigured()
+                ? "إنشاء مجلد Google Drive باسم الطالب والمرحلة"
+                : "أضف Google Client ID لتفعيل إنشاء مجلد Drive تلقائيًا"}
+            </span>
           </label>
-          <label className="field">
-            <span>تصفية حسب المرحلة</span>
-            <select value={gradeFilter} onChange={(event) => setGradeFilter(event.target.value)}>
-              <option value="all">كل المراحل</option>
-              {gradeLevels.map((grade) => <option key={grade} value={grade}>{grade}</option>)}
-            </select>
-          </label>
-        </li>
-        {visibleStudents.map((student) => (
-          <li key={student.uid} className="list-row">
-            <div className="list-row-info">
-              <span className="student-name">{student.displayName}</span>
-              <span className="student-email">{student.email}{student.gradeLevel ? ` - ${student.gradeLevel}` : ""}</span>
-              {student.studentCode && <code className="student-code-badge" dir="ltr">{student.studentCode}</code>}
-              <span className={student.primaryDeviceId ?? student.deviceId ? "badge badge-pass" : "badge badge-locked"}>
-                {student.primaryDeviceId ?? student.deviceId ? "🔒 مرتبط بجهاز" : "🔓 بلا جهاز"}
+
+          {isOwner && (
+            <label className="checkbox-field">
+              <input type="checkbox" checked={createDirect} onChange={(event) => setCreateDirect(event.target.checked)} />
+              <span>
+                إنشاء الحساب مباشرة وتفعيله فورًا (تخطي رمز التسجيل) — للمالك فقط، ويمنح سنة اشتراك مميّز تلقائيًا
               </span>
+            </label>
+          )}
+
+          <p className="quiz-hint">
+            {isOwner && createDirect
+              ? "سيُنشأ الحساب فورًا ونشطًا بالكامل، ويصل الطالب رابط Firebase الرسمي لتعيين كلمة مروره."
+              : "سيتولّد رمز تسجيل فريد للطالب ليُكمل تسجيله بنفسه ويختار كلمة مروره الخاصة من صفحة الدخول."}
+          </p>
+
+          {feedback && <p className="auth-error">{feedback}</p>}
+          {successMessage && <p className="form-feedback">{successMessage}</p>}
+
+          <div className="form-actions-row">
+            <button type="submit" className="primary-button" disabled={isCreating}>
+              {isCreating
+                ? "جارٍ الإنشاء..."
+                : isOwner && createDirect
+                  ? "إنشاء الحساب مباشرة"
+                  : "توليد رمز تسجيل للطالب"}
+            </button>
+          </div>
+        </form>
+
+        {generatedInvite && (
+          <div className="generated-credentials" style={{ marginTop: 14 }}>
+            <p>تم توليد رمز التسجيل بنجاح. أرسله للطالب ليكمل تسجيله بنفسه:</p>
+            <div className="credential-row">
+              <span>البريد:</span>
+              <code dir="ltr">{generatedInvite.email}</code>
             </div>
-            <div className="list-row-actions">
-              <button type="button" className="logout-button" onClick={() => setSelectedStudent(student)}>ملف الطالب</button>
+            <div className="credential-row">
+              <span>رمز التسجيل:</span>
+              <code dir="ltr">{generatedInvite.code}</code>
               <button
                 type="button"
-                className="logout-button"
-                disabled={deletingUid === student.uid}
-                onClick={() => void handleDelete(student.uid, student.displayName)}
+                className="btn-secondary btn-sm"
+                onClick={() => void navigator.clipboard.writeText(generatedInvite.code)}
               >
-                {deletingUid === student.uid ? "جارٍ الحذف..." : "حذف"}
+                <IconCopy size={13} />
+                <span>نسخ</span>
+              </button>
+              <a
+                className="btn-secondary btn-sm"
+                href={buildInviteMailto(generatedInvite.email, generatedInvite.displayName, generatedInvite.code)}
+              >
+                إرسال بالبريد
+              </a>
+              <button type="button" className="btn-secondary btn-sm" onClick={() => setGeneratedInvite(null)}>
+                إغلاق
               </button>
             </div>
-          </li>
-        ))}
-        {visibleStudents.length === 0 && <li className="empty-state">لا يوجد طلاب مطابقون للبحث/التصفية.</li>}
-      </ul>
-      {selectedStudent && <StudentProfile student={selectedStudent} onClose={() => setSelectedStudent(null)} onAddSession={onAddSession} onAddQuiz={onAddQuiz} />}
+          </div>
+        )}
+      </div>
     </div>
   );
 };

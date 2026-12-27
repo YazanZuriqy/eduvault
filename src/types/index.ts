@@ -75,6 +75,12 @@ export interface SessionDoc {
   driveFileId: string;
   quizPassed: boolean;
   watchedAt?: number;
+  // تاريخ انعقاد الحصة بصيغة YYYY-MM-DD (اختياري حفاظًا على التوافق التام مع الجلسات السابقة التي تعتمد createdAt).
+  sessionDate?: string;
+  // ترتيب اختياري للحصة داخل الدرس/الوحدة لضبط التسلسل المنطقي.
+  sessionOrder?: number;
+  // وصف أو ملاحظات المعلّم حول الحصة أو الواجب المطلوب.
+  description?: string;
   curriculum?: {
     track: "foundation" | "term";
     term?: string;
@@ -107,8 +113,13 @@ export interface QuizDoc {
   // خريطة جلسة كل طالب في هذا الاختبار (studentId -> sessionId)، تسمح بتكليف طلاب مختلفين
   // بجلساتهم الخاصة ضمن الاختبار نفسه بدل جلسة مشتركة واحدة قد لا تخص كل الطلاب المكلّفين.
   sessionIds?: string[];
+  // خريطة صريحة (studentId -> sessionId) لضمان إعادة تحميل ربط كل طالب بجلسته بدقة دون خلط فهارس.
+  studentSessionMap?: Record<string, string>;
   studentIds?: string[];
+  // قائمة الطلاب المحفوظة داخل المسودة فقط حتى لا تتصادم المسودات مع استعلامات الطلاب قبل النشر.
+  draftStudentIds?: string[];
   title?: string;
+  description?: string;
   type?: "daily" | "comprehensive";
   curriculum?: {
     track: "foundation" | "term";
@@ -117,6 +128,7 @@ export interface QuizDoc {
     lesson?: string;
   };
   createdAt?: number;
+  updatedAt?: number;
   questions: QuizQuestion[];
   // نسبة النجاح المطلوبة من مجموع النقاط (افتراضيًا 100%، أي إجابة كاملة صحيحة).
   passThreshold?: number;
