@@ -1183,6 +1183,180 @@ textarea:focus-visible {
   color: var(--amber-text);
 }
 
+.badge-group {
+  background: #e9eefb;
+  color: #243b82;
+}
+
+/* Groups workspace & cards */
+.groups-grid {
+  display: grid;
+  gap: 18px;
+  grid-template-columns: repeat(auto-fill, minmax(330px, 1fr));
+}
+
+.group-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 20px;
+}
+
+.group-card-header {
+  align-items: flex-start;
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+}
+
+.group-card-header h3 {
+  color: var(--ink);
+  font-size: 1.04rem;
+  font-weight: 800;
+  margin: 0;
+}
+
+.group-icon-badge {
+  align-items: center;
+  background: var(--forest);
+  border-radius: 9px;
+  color: var(--lime);
+  display: inline-flex;
+  height: 32px;
+  justify-content: center;
+  width: 32px;
+}
+
+.group-progress-badge {
+  align-items: center;
+  background: var(--paper);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  min-width: 78px;
+  padding: 8px 10px;
+  text-align: center;
+}
+
+.group-progress-badge strong {
+  color: var(--emerald-dark);
+  font: 800 1.2rem/1 var(--font-space-grotesk), sans-serif;
+}
+
+.group-progress-badge span {
+  color: var(--muted);
+  font-size: 0.72rem;
+  margin-top: 3px;
+}
+
+.group-stats-strip {
+  color: var(--muted);
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 0.84rem;
+  font-weight: 600;
+  gap: 14px;
+}
+
+.group-stats-strip span {
+  align-items: center;
+  display: inline-flex;
+  gap: 6px;
+}
+
+.group-members-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.member-chip {
+  background: var(--paper);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--ink);
+  font-size: 0.8rem;
+  font-weight: 600;
+  padding: 3px 10px;
+}
+
+.group-card-actions {
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 12px;
+}
+
+/* Mini student progress bar in StudentManager list */
+.mini-progress-wrap {
+  align-items: center;
+  display: inline-flex;
+  gap: 8px;
+}
+
+.mini-progress-bar {
+  background: var(--surface-subtle);
+  border-radius: 999px;
+  height: 7px;
+  overflow: hidden;
+  width: 68px;
+}
+
+.mini-progress-fill {
+  background: var(--emerald);
+  border-radius: 999px;
+  height: 100%;
+  transition: width 260ms ease;
+}
+
+.mini-progress-text {
+  color: var(--emerald-dark);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+@media print {
+  .no-print,
+  .studio-topbar,
+  .workspace-nav {
+    display: none !important;
+  }
+
+  .dashboard-shell,
+  .parent-shell {
+    background: #ffffff !important;
+    color: #000000 !important;
+    padding: 0 !important;
+  }
+
+  .panel,
+  .student-profile,
+  .parent-sessions-wrap,
+  .parent-student-strip,
+  .parent-kpi-cell {
+    background: #ffffff !important;
+    border-color: #cccccc !important;
+    box-shadow: none !important;
+    color: #000000 !important;
+  }
+
+  .parent-table th,
+  .parent-table td,
+  .parent-student-name,
+  .parent-section-title,
+  .parent-kpi-cell strong {
+    color: #000000 !important;
+  }
+}
+
 .date-chip {
   align-items: center;
   background: var(--surface);

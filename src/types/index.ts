@@ -67,6 +67,17 @@ export interface StudentInviteDoc {
   premiumExpiresAt?: number;
 }
 
+export interface GroupDoc {
+  id?: string;
+  name: string;
+  gradeLevel?: string;
+  schedule?: string;
+  description?: string;
+  studentIds: string[];
+  createdAt: number;
+  updatedAt?: number;
+}
+
 export interface SessionDoc {
   sessionId: string;
   studentId: string;
@@ -75,6 +86,15 @@ export interface SessionDoc {
   driveFileId: string;
   quizPassed: boolean;
   watchedAt?: number;
+  // وقت إتمام الحصة (عند إتمام حصة بلا اختبار أو اجتياز اختبارها).
+  completedAt?: number;
+  // نسبة درجة الطالب في اختبار الحصة (0 إلى 100) وتاريخ إتمام الاختبار.
+  quizScore?: number;
+  quizCompletedAt?: number;
+  // بيانات المجموعة في حال رُبطت الحصة بمجموعة طلبة دفعة واحدة.
+  groupId?: string;
+  groupName?: string;
+  batchId?: string;
   // تاريخ انعقاد الحصة بصيغة YYYY-MM-DD (اختياري حفاظًا على التوافق التام مع الجلسات السابقة التي تعتمد createdAt).
   sessionDate?: string;
   // ترتيب اختياري للحصة داخل الدرس/الوحدة لضبط التسلسل المنطقي.

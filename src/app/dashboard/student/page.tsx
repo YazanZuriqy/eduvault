@@ -15,6 +15,7 @@ import {
   formatSessionDate,
   getSessionTimestamp,
 } from "@/utils/dates";
+import { buildQuizSessionSet, computeStudentProgress, getSessionVisualStatus } from "@/utils/progress";
 import {
   IconAward,
   IconBook,
@@ -23,6 +24,7 @@ import {
   IconChevronDown,
   IconClock,
   IconEye,
+  IconLayers,
   IconLogout,
   IconPlay,
   IconQuiz,
@@ -32,12 +34,13 @@ import {
 import SessionDetailPanel from "@/components/SessionDetailPanel";
 import DriveFolderExplorer from "@/components/DriveFolderExplorer";
 import QuizModal from "@/components/QuizModal";
-import type { QuizDoc, SessionDoc } from "@/types";
+import type { GroupDoc, QuizDoc, SessionDoc } from "@/types";
 
 type SessionWithId = SessionDoc & { id: string };
 type QuizWithId = QuizDoc & { id: string };
+type GroupWithId = GroupDoc & { id: string };
 type ViewMode = "curriculum" | "timeline";
-type StatusFilter = "all" | "unwatched" | "watched" | "passed";
+type StatusFilter = "all" | "unwatched" | "watched" | "completed";
 
 interface UnitGroup {
   label: string;
@@ -48,13 +51,13 @@ interface TermGroup {
   label: string;
   units: UnitGroup[];
   totalCount: number;
-  passedCount: number;
+  completedCount: number;
 }
 
 const CIRCLE_R = 52;
 const CIRCLE_C = 2 * Math.PI * CIRCLE_R;
 
-const buildCurriculumTree = (sessions: SessionWithId[]): TermGroup[] => {
+const buildCurriculumTree = (sessions: SessionWithId[], quizSessionIds: Set<string>): TermGroup[] => {
   const termOrder: string[] = [];
   const terms: Record<string, { unitOrder: string[]; units: Record<string, SessionWithId[]> }> = {};
 
@@ -89,7 +92,7 @@ const buildCurriculumTree = (sessions: SessionWithId[]): TermGroup[] => {
       label: termLabel,
       units,
       totalCount: allInTerm.length,
-      passedCount: allInTerm.filter((s) => s.quizPassed).length,
+      completedCount: allInTerm.filter((s) => getSessionVisualStatus(s, quizSessionIds) === "completed").length,
     };
   });
 };
@@ -99,6 +102,7 @@ const StudentDashboardPage = () => {
   const { firebaseUser, userDoc, isLoading } = useAuthUser();
   const [sessions, setSessions] = useState<SessionWithId[]>([]);
   const [quizzes, setQuizzes] = useState<QuizWithId[]>([]);
+  const [myGroups, setMyGroups] = useState<GroupWithId[]>([]);
   const [expandedSessionId, setExpandedSessionId] = useState<string | null>(null);
   const [activeQuizModal, setActiveQuizModal] = useState<{ quizId: string; sessionId?: string } | null>(null);
   const [viewMode, setViewMode] = useState<ViewMode>("curriculum");
@@ -148,14 +152,28 @@ const StudentDashboardPage = () => {
         setQuizzes(published);
       },
       () => {
-        // لو وُجدت مسودة قديمة تحوي studentIds ستُرفض القائمة الكاملة؛ نحمي الواجهة من التوقف.
         setQuizzes([]);
+      },
+    );
+
+    const groupsQuery = query(
+      collection(db, "groups"),
+      where("studentIds", "array-contains", userDoc.uid),
+    );
+    const unsubscribeGroups = onSnapshot(
+      groupsQuery,
+      (snapshot) => {
+        setMyGroups(snapshot.docs.map((entry) => ({ ...(entry.data() as GroupDoc), id: entry.id })));
+      },
+      () => {
+        setMyGroups([]);
       },
     );
 
     return () => {
       unsubscribeSessions();
       unsubscribeQuizzes();
+      unsubscribeGroups();
     };
   }, [userDoc]);
 
@@ -182,24 +200,32 @@ const StudentDashboardPage = () => {
     }
   };
 
+  const quizSessionIds = useMemo(() => buildQuizSessionSet(quizzes), [quizzes]);
+  const progressStats = useMemo(() => computeStudentProgress(sessions, quizzes), [sessions, quizzes]);
+
   const filteredSessions = useMemo(() => {
     const needle = searchTerm.trim().toLowerCase();
     return sessions.filter((session) => {
-      if (statusFilter === "passed" && !session.quizPassed) return false;
-      if (statusFilter === "watched" && (!session.watchedAt || session.quizPassed)) return false;
-      if (statusFilter === "unwatched" && (session.watchedAt || session.quizPassed)) return false;
+      const visualStatus = getSessionVisualStatus(session, quizSessionIds);
+      if (statusFilter === "completed" && visualStatus !== "completed") return false;
+      if (statusFilter === "watched" && visualStatus !== "watched_needs_quiz") return false;
+      if (statusFilter === "unwatched" && visualStatus !== "unwatched") return false;
       if (!needle) return true;
       const breadcrumb = formatCurriculumBreadcrumb(session.curriculum).toLowerCase();
       return (
         session.videoTitle.toLowerCase().includes(needle) ||
         breadcrumb.includes(needle) ||
+        (session.groupName?.toLowerCase().includes(needle) ?? false) ||
         (session.description?.toLowerCase().includes(needle) ?? false) ||
         formatSessionDate(session).toLowerCase().includes(needle)
       );
     });
-  }, [sessions, statusFilter, searchTerm]);
+  }, [sessions, statusFilter, searchTerm, quizSessionIds]);
 
-  const curriculumTree = useMemo(() => buildCurriculumTree(filteredSessions), [filteredSessions]);
+  const curriculumTree = useMemo(
+    () => buildCurriculumTree(filteredSessions, quizSessionIds),
+    [filteredSessions, quizSessionIds],
+  );
 
   const timelineGroups = useMemo(() => {
     const sorted = [...filteredSessions].sort((a, b) => compareSessionsChronological(a, b, timelineOrder));
@@ -214,12 +240,12 @@ const StudentDashboardPage = () => {
   const nextSuggestedSession = useMemo(() => {
     const ordered = [...sessions].sort((a, b) => compareSessionsChronological(a, b, "asc"));
     return (
-      ordered.find((s) => !s.watchedAt) ??
-      ordered.find((s) => !s.quizPassed) ??
+      ordered.find((s) => getSessionVisualStatus(s, quizSessionIds) === "unwatched") ??
+      ordered.find((s) => getSessionVisualStatus(s, quizSessionIds) === "watched_needs_quiz") ??
       ordered[ordered.length - 1] ??
       null
     );
-  }, [sessions]);
+  }, [sessions, quizSessionIds]);
 
   if (isLoading || userDoc?.role !== "student") {
     return (
@@ -231,10 +257,7 @@ const StudentDashboardPage = () => {
     );
   }
 
-  const viewedSessions = sessions.filter((session) => session.watchedAt).length;
-  const completedSessions = sessions.filter((session) => session.quizPassed).length;
-  const progressPct = sessions.length ? Math.round((completedSessions / sessions.length) * 100) : 0;
-  const strokeDashoffset = CIRCLE_C - (CIRCLE_C * progressPct) / 100;
+  const strokeDashoffset = CIRCLE_C - (CIRCLE_C * progressStats.progressPct) / 100;
 
   const recentThreshold = Date.now() - 7 * 24 * 60 * 60 * 1000;
   const notifications = [
@@ -255,6 +278,8 @@ const StudentDashboardPage = () => {
     const isExpanded = expandedSessionId === session.id;
     const lessonName = session.curriculum?.lesson?.trim();
     const showLessonSub = Boolean(lessonName && lessonName !== session.videoTitle.trim());
+    const hasLinkedQuiz = quizSessionIds.has(session.id);
+    const visualStatus = getSessionVisualStatus(session, quizSessionIds);
 
     return (
       <div key={session.id} id={`session-${session.id}`} className="curriculum-lesson">
@@ -268,6 +293,12 @@ const StudentDashboardPage = () => {
             <div className="session-card-title-row">
               {session.sessionOrder && <span className="session-order-pill">#{session.sessionOrder}</span>}
               <span className="session-title">{session.videoTitle}</span>
+              {session.groupName && (
+                <span className="status-pill badge-group">
+                  <IconLayers size={11} />
+                  <span>{session.groupName}</span>
+                </span>
+              )}
             </div>
             {(showBreadcrumb || showLessonSub || session.description) && (
               <span className="curriculum-lesson-sub">
@@ -288,15 +319,19 @@ const StudentDashboardPage = () => {
               <IconCalendar size={13} />
               <span>{formatSessionDate(session)}</span>
             </span>
-            {session.quizPassed ? (
+            {visualStatus === "completed" ? (
               <span className="status-pill badge-pass">
                 <IconCheckCircle size={13} />
-                <span>مكتملة</span>
+                <span>
+                  {session.quizPassed && typeof session.quizScore === "number"
+                    ? `مكتملة (${session.quizScore}%)`
+                    : "مكتملة"}
+                </span>
               </span>
-            ) : session.watchedAt ? (
+            ) : visualStatus === "watched_needs_quiz" ? (
               <span className="status-pill badge-watched">
                 <IconEye size={13} />
-                <span>تمت المشاهدة</span>
+                <span>شوهدت · بانتظار الاختبار</span>
               </span>
             ) : (
               <span className="status-pill badge-unwatched">
@@ -314,6 +349,7 @@ const StudentDashboardPage = () => {
             studentId={userDoc.uid}
             studentEmail={userDoc.email}
             studentPhone={userDoc.phone ?? "—"}
+            hasLinkedQuiz={hasLinkedQuiz}
           />
         )}
       </div>
@@ -424,11 +460,11 @@ const StudentDashboardPage = () => {
                   strokeDasharray={CIRCLE_C}
                   strokeDashoffset={strokeDashoffset}
                   transform="rotate(-90 64 64)"
-                  style={{ transition: "stroke-dashoffset 900ms cubic-bezier(0.22, 1, 0.36, 1)" }}
+                  style={{ transition: "stroke-dashoffset 850ms cubic-bezier(0.22, 1, 0.36, 1)" }}
                 />
               </svg>
               <div className="student-progress-pct-label">
-                <span className="student-progress-pct">{progressPct}%</span>
+                <span className="student-progress-pct">{progressStats.progressPct}%</span>
                 <span className="student-progress-pct-sub">إنجاز</span>
               </div>
             </div>
@@ -436,28 +472,44 @@ const StudentDashboardPage = () => {
             <div className="student-hero-content">
               <h2 className="student-hero-title">مسار إنجازك الدراسي</h2>
               <p className="student-hero-sub">
-                تابع حصصك المسجلة بالترتيب المنهجي أو حسب تاريخ كل حصة، واختبر فهمك بعد كل درس.
+                تُحسب نسبة الإنجاز تلقائيًا بناءً على مشاهدتك للحصص واجتيازك للاختبارات المرتبطة بها.
               </p>
               <div className="student-stat-grid">
                 <div className="student-stat-cell">
-                  <strong>{sessions.length}</strong>
+                  <strong>{progressStats.totalSessions}</strong>
                   <span>إجمالي الحصص</span>
                 </div>
                 <div className="student-stat-cell">
-                  <strong>{viewedSessions}</strong>
-                  <span>تمت مشاهدتها</span>
+                  <strong>{progressStats.watchedCount}</strong>
+                  <span>تمت مشاهدتها ({progressStats.watchPct}%)</span>
                 </div>
                 <div className="student-stat-cell">
-                  <strong>{completedSessions}</strong>
-                  <span>اختبارات مجتازة</span>
+                  <strong>{progressStats.completedCount}</strong>
+                  <span>حصص مكتملة</span>
                 </div>
                 <div className="student-stat-cell student-stat-cell--accent">
-                  <strong>{quizzes.length}</strong>
-                  <span>اختبارات متاحة</span>
+                  <strong>
+                    {progressStats.averageQuizScore !== null
+                      ? `${progressStats.averageQuizScore}%`
+                      : progressStats.quizPassedCount}
+                  </strong>
+                  <span>
+                    {progressStats.averageQuizScore !== null ? "متوسط درجات الاختبارات" : "اختبارات مجتازة"}
+                  </span>
                 </div>
               </div>
             </div>
           </div>
+
+          {myGroups.length > 0 && (
+            <div className="student-premium-strip" style={{ marginTop: 14 }}>
+              <IconLayers size={15} />
+              <span>
+                <strong>مجموعاتك الدراسية:</strong>{" "}
+                {myGroups.map((g) => (g.schedule ? `${g.name} (${g.schedule})` : g.name)).join(" · ")}
+              </span>
+            </div>
+          )}
 
           {hasActivePremium && (
             <div className="student-premium-strip">
@@ -474,7 +526,11 @@ const StudentDashboardPage = () => {
           <div className="student-continue-bar">
             <div className="student-continue-info">
               <span className="student-continue-label">
-                {nextSuggestedSession.watchedAt ? "متابعة الإنجاز" : "الحصة التالية المقترحة"}
+                {getSessionVisualStatus(nextSuggestedSession, quizSessionIds) === "watched_needs_quiz"
+                  ? "متبقي اختبار الحصة"
+                  : nextSuggestedSession.watchedAt
+                    ? "متابعة المراجعة"
+                    : "الحصة التالية المقترحة"}
               </span>
               <span className="student-continue-title">
                 {nextSuggestedSession.videoTitle} · {formatSessionDate(nextSuggestedSession)}
@@ -554,7 +610,7 @@ const StudentDashboardPage = () => {
                       type="search"
                       value={searchTerm}
                       onChange={(event) => setSearchTerm(event.target.value)}
-                      placeholder="ابحث باسم الدرس أو الوحدة أو التاريخ..."
+                      placeholder="ابحث باسم الدرس أو الوحدة أو المجموعة أو التاريخ..."
                     />
                   </div>
                 </label>
@@ -568,7 +624,7 @@ const StudentDashboardPage = () => {
                     <option value="all">جميع الحصص ({sessions.length})</option>
                     <option value="unwatched">لم تُشاهد بعد</option>
                     <option value="watched">تمت مشاهدتها (بانتظار الاختبار)</option>
-                    <option value="passed">مكتملة ومجتازة</option>
+                    <option value="completed">مكتملة</option>
                   </select>
                 </label>
               </div>
@@ -611,7 +667,7 @@ const StudentDashboardPage = () => {
                         <div className="session-group-title-wrap">
                           <h3 className="curriculum-term-title">{term.label}</h3>
                           <span className="session-group-meta">
-                            {term.totalCount} حصة · {term.passedCount} مكتملة
+                            {term.totalCount} حصة · {term.completedCount} مكتملة
                           </span>
                         </div>
                         <IconChevronDown size={18} className={isCollapsed ? "chevron-icon" : "chevron-icon rotated"} />

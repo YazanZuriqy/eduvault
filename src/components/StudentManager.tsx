@@ -1,6 +1,6 @@
 "use client";
 
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useMemo, useState } from "react";
 import { collection, deleteDoc, doc, onSnapshot, query, where } from "firebase/firestore";
 import { FirebaseError } from "firebase/app";
 import { getFirebaseDb } from "@/utils/firebase";
@@ -11,14 +11,20 @@ import {
   translateFirebaseError,
 } from "@/utils/auth";
 import { createStudentDriveFolder, isGoogleDriveConfigured, requestGoogleDriveToken } from "@/utils/googleDrive";
-import { IconCopy, IconLock, IconSearch, IconTrash, IconUnlock, IconUsers } from "@/components/Icons";
+import { computeStudentProgress } from "@/utils/progress";
+import { IconCopy, IconLayers, IconLock, IconSearch, IconTrash, IconUnlock, IconUsers } from "@/components/Icons";
 import StudentProfile from "@/components/StudentProfile";
-import type { SessionDoc, StudentInviteDoc, UserDoc } from "@/types";
+import type { GroupWithId } from "@/components/GroupManager";
+import type { QuizDoc, SessionDoc, StudentInviteDoc, UserDoc } from "@/types";
 
 type SessionWithId = SessionDoc & { id: string };
 
 interface StudentManagerProps {
   students: UserDoc[];
+  sessions: SessionWithId[];
+  groups: GroupWithId[];
+  quizzes: QuizDoc[];
+  initialSelectedStudentId?: string;
   isOwner?: boolean;
   onAddSession: (student: UserDoc) => void;
   onAddQuiz: (student: UserDoc) => void;
@@ -43,6 +49,10 @@ const buildInviteMailto = (email: string, name: string, code: string): string =>
 
 const StudentManager = ({
   students,
+  sessions,
+  groups,
+  quizzes,
+  initialSelectedStudentId,
   isOwner,
   onAddSession,
   onAddQuiz,
@@ -64,12 +74,39 @@ const StudentManager = ({
   const [deletingUid, setDeletingUid] = useState<string | null>(null);
   const [gradeFilter, setGradeFilter] = useState("all");
   const [searchTerm, setSearchTerm] = useState("");
-  const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
+  const [selectedStudentId, setSelectedStudentId] = useState<string | null>(initialSelectedStudentId ?? null);
   const [pendingInvites, setPendingInvites] = useState<StudentInviteDoc[]>([]);
+
+  useEffect(() => {
+    if (initialSelectedStudentId) {
+      setSelectedStudentId(initialSelectedStudentId);
+    }
+  }, [initialSelectedStudentId]);
 
   const selectedStudent = selectedStudentId
     ? students.find((student) => student.uid === selectedStudentId) ?? null
     : null;
+
+  const progressByUid = useMemo(() => {
+    const map = new Map<string, ReturnType<typeof computeStudentProgress>>();
+    students.forEach((student) => {
+      const studentSessions = sessions.filter((s) => s.studentId === student.uid);
+      map.set(student.uid, computeStudentProgress(studentSessions, quizzes));
+    });
+    return map;
+  }, [students, sessions, quizzes]);
+
+  const groupsByUid = useMemo(() => {
+    const map = new Map<string, GroupWithId[]>();
+    groups.forEach((group) => {
+      group.studentIds.forEach((uid) => {
+        const list = map.get(uid) ?? [];
+        list.push(group);
+        map.set(uid, list);
+      });
+    });
+    return map;
+  }, [groups]);
 
   const gradeLevels = [...new Set(students.map((student) => student.gradeLevel).filter(Boolean))] as string[];
   const searchNeedle = searchTerm.trim().toLowerCase();
@@ -171,6 +208,7 @@ const StudentManager = ({
         <StudentProfile
           key={selectedStudent.uid}
           student={selectedStudent}
+          studentGroups={groupsByUid.get(selectedStudent.uid) ?? []}
           onClose={() => setSelectedStudentId(null)}
           onAddSession={onAddSession}
           onAddQuiz={onAddQuiz}
@@ -180,7 +218,7 @@ const StudentManager = ({
         />
       )}
 
-      <div className="filter-toolbar">
+      <div className="filter-toolbar no-print">
         <div className="student-filter-row">
           <label className="field">
             <span>بحث بالاسم أو البريد أو الرمز</span>
@@ -208,9 +246,12 @@ const StudentManager = ({
         </div>
       </div>
 
-      <ul className="student-list student-manager-list">
+      <ul className="student-list student-manager-list no-print">
         {visibleStudents.map((student) => {
           const isBound = Boolean(student.primaryDeviceId ?? student.deviceId);
+          const stats = progressByUid.get(student.uid);
+          const studentGroups = groupsByUid.get(student.uid) ?? [];
+
           return (
             <li key={student.uid} className="list-row">
               <div className="list-row-info">
@@ -224,10 +265,24 @@ const StudentManager = ({
                     {student.studentCode}
                   </code>
                 )}
+                {studentGroups.map((group) => (
+                  <span key={group.id} className="status-pill badge-group">
+                    <IconLayers size={11} />
+                    <span>{group.name}</span>
+                  </span>
+                ))}
                 <span className={isBound ? "status-pill badge-pass" : "status-pill badge-unwatched"}>
                   {isBound ? <IconLock size={13} /> : <IconUnlock size={13} />}
                   <span>{isBound ? "مرتبط بجهاز" : "بلا جهاز"}</span>
                 </span>
+                {stats && stats.totalSessions > 0 && (
+                  <div className="mini-progress-wrap" title={`مكتمل ${stats.completedCount} من ${stats.totalSessions}`}>
+                    <div className="mini-progress-bar">
+                      <div className="mini-progress-fill" style={{ width: `${stats.progressPct}%` }} />
+                    </div>
+                    <span className="mini-progress-text tabular-nums">{stats.progressPct}%</span>
+                  </div>
+                )}
               </div>
               <div className="list-row-actions">
                 <button
@@ -257,7 +312,7 @@ const StudentManager = ({
       </ul>
 
       {pendingInvites.length > 0 && (
-        <div className="pending-invites">
+        <div className="pending-invites no-print">
           <h3>دعوات بانتظار إكمال التسجيل ({pendingInvites.length})</h3>
           <ul className="student-list">
             {pendingInvites.map((invite) => (
@@ -301,7 +356,7 @@ const StudentManager = ({
         </div>
       )}
 
-      <div className="quiz-library-card">
+      <div className="quiz-library-card no-print">
         <div className="quiz-library-header">
           <h3>إضافة طالب جديد</h3>
         </div>

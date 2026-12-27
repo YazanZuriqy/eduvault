@@ -1,4 +1,22 @@
 rules_version = '2';
+// ===============================================================
+// Assumed Data Model (Summary of New/Updated Collections)
+// ===============================================================
+// Collection: groups/{groupId}
+//   - name: string (required, 1..200 chars)
+//   - studentIds: list (required, max 500 UIDs)
+//   - gradeLevel: string (optional, max 120 chars)
+//   - schedule: string (optional, max 200 chars)
+//   - description: string (optional, max 1000 chars)
+//   - createdAt: number | timestamp (optional, immutable on update if set)
+//   - updatedAt: number | timestamp (optional)
+//
+// Collection: sessions/{sessionId}
+//   - Student self-updatable progress fields only:
+//     quizPassed (bool), watchedAt (number 0..9999999999999),
+//     completedAt (number 0..9999999999999),
+//     quizScore (number 0..100), quizCompletedAt (number 0..9999999999999)
+// ===============================================================
 service cloud.firestore {
   match /databases/{database}/documents {
     // لا وجود لدوال سحابية على خطة Spark، فلا يمكن ضبط Custom Claims؛ الدور يُقرأ مباشرة من مستند المستخدم.
@@ -10,6 +28,53 @@ service cloud.firestore {
     function isOwner() {
       return request.auth != null &&
         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isOwner == true;
+    }
+    // التحقق من بنية مستند المجموعة الدراسية (يُستدعى في الإنشاء والتعديل معًا).
+    function isValidGroup(data) {
+      return data.keys().hasOnly([
+          'name', 'studentIds', 'gradeLevel', 'schedule', 'description', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasAll(['name', 'studentIds']) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 200 &&
+        data.studentIds is list && data.studentIds.size() <= 500 &&
+        (!('gradeLevel' in data) || (data.gradeLevel is string && data.gradeLevel.size() <= 120)) &&
+        (!('schedule' in data) || (data.schedule is string && data.schedule.size() <= 200)) &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 1000)) &&
+        (!('createdAt' in data) || data.createdAt is number || data.createdAt is timestamp) &&
+        (!('updatedAt' in data) || data.updatedAt is number || data.updatedAt is timestamp);
+    }
+    // التحقق من تحديث الطالب لتقدّمه الذاتي في جلسته فقط مع فحص الأنواع والنطاقات.
+    function isValidStudentSessionProgressUpdate() {
+      let affected = request.resource.data.diff(resource.data).affectedKeys();
+      return affected.hasOnly(['quizPassed', 'watchedAt', 'completedAt', 'quizScore', 'quizCompletedAt']) &&
+        (!affected.hasAny(['quizPassed']) || (
+          'quizPassed' in request.resource.data &&
+          request.resource.data.quizPassed is bool
+        )) &&
+        (!affected.hasAny(['watchedAt']) || (
+          'watchedAt' in request.resource.data &&
+          request.resource.data.watchedAt is number &&
+          request.resource.data.watchedAt >= 0 &&
+          request.resource.data.watchedAt <= 9999999999999
+        )) &&
+        (!affected.hasAny(['completedAt']) || (
+          'completedAt' in request.resource.data &&
+          request.resource.data.completedAt is number &&
+          request.resource.data.completedAt >= 0 &&
+          request.resource.data.completedAt <= 9999999999999
+        )) &&
+        (!affected.hasAny(['quizCompletedAt']) || (
+          'quizCompletedAt' in request.resource.data &&
+          request.resource.data.quizCompletedAt is number &&
+          request.resource.data.quizCompletedAt >= 0 &&
+          request.resource.data.quizCompletedAt <= 9999999999999
+        )) &&
+        (!affected.hasAny(['quizScore']) || (
+          'quizScore' in request.resource.data &&
+          request.resource.data.quizScore is number &&
+          request.resource.data.quizScore >= 0 &&
+          request.resource.data.quizScore <= 100
+        ));
     }
 
     match /users/{userId} {
@@ -65,14 +130,27 @@ service cloud.firestore {
         request.auth != null && request.auth.token.email == resource.data.email
       );
     }
+    match /groups/{groupId} {
+      // المعلّم يقرأ كل المجموعات؛ الطالب يقرأ فقط المجموعات التي يضمّ حقل studentIds معرّفه.
+      allow read: if isTeacher() || (
+        request.auth != null &&
+        'studentIds' in resource.data &&
+        resource.data.studentIds.hasAny([request.auth.uid])
+      );
+      allow create: if isTeacher() && isValidGroup(request.resource.data);
+      allow update: if isTeacher() &&
+        isValidGroup(request.resource.data) &&
+        (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt);
+      allow delete: if isTeacher();
+    }
     match /sessions/{sessionId} {
       allow create, delete: if isTeacher();
       allow read: if request.auth != null && (request.auth.uid == resource.data.studentId || isTeacher());
-      // الطالب يُسمح له بتحديث حقل quizPassed فقط في جلسته؛ أي حقل آخر يبقى حصرًا للمعلّم.
+      // الطالب يُسمح له بتحديث حقول تقدّمه الذاتي في جلسته فقط مع فحص الأنواع والحدود؛ أي حقل آخر يبقى حصرًا للمعلّم.
       allow update: if isTeacher() || (
         request.auth != null &&
         request.auth.uid == resource.data.studentId &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['quizPassed', 'watchedAt'])
+        isValidStudentSessionProgressUpdate()
       );
     }
     match /quizzes/{quizId} {

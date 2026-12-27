@@ -5,7 +5,7 @@ import Link from "next/link";
 import { addDoc, collection, deleteDoc, doc, onSnapshot, query, updateDoc, where } from "firebase/firestore";
 import { getFirebaseDb } from "@/utils/firebase";
 import { formatCurriculumBreadcrumb, formatSessionDate } from "@/utils/dates";
-import { IconCalendar, IconCheckCircle, IconNote, IconQuiz, IconTrash } from "@/components/Icons";
+import { IconCalendar, IconCheckCircle, IconLayers, IconNote, IconQuiz, IconTrash } from "@/components/Icons";
 import VideoPlayer from "@/components/VideoPlayer";
 import QuizModal from "@/components/QuizModal";
 import type { NoteDoc, SessionDoc } from "@/types";
@@ -18,6 +18,7 @@ interface SessionDetailPanelProps {
   studentId: string;
   studentEmail: string;
   studentPhone: string;
+  hasLinkedQuiz?: boolean;
   showStandaloneLink?: boolean;
 }
 
@@ -32,6 +33,7 @@ const SessionDetailPanel = ({
   studentId,
   studentEmail,
   studentPhone,
+  hasLinkedQuiz = false,
   showStandaloneLink = true,
 }: SessionDetailPanelProps) => {
   const [notes, setNotes] = useState<NoteWithId[]>([]);
@@ -40,11 +42,19 @@ const SessionDetailPanel = ({
   const [noteSeconds, setNoteSeconds] = useState("");
   const [noteText, setNoteText] = useState("");
   const [isSavingNote, setIsSavingNote] = useState(false);
+  const [isMarkingComplete, setIsMarkingComplete] = useState(false);
+  const [progressNote, setProgressNote] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!session.watchedAt) {
-      void updateDoc(doc(getFirebaseDb(), "sessions", session.id), { watchedAt: Date.now() });
-    }
+    if (session.watchedAt) return;
+    const markWatched = async () => {
+      try {
+        await updateDoc(doc(getFirebaseDb(), "sessions", session.id), { watchedAt: Date.now() });
+      } catch {
+        // لو تعذر التسجيل التلقائي يمكن للطالب الضغط على زر «تأكيد المشاهدة / الإتمام» يدويًا.
+      }
+    };
+    void markWatched();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session.id]);
 
@@ -64,6 +74,30 @@ const SessionDetailPanel = ({
 
     return unsubscribe;
   }, [session.id, studentId]);
+
+  const handleMarkCompleted = async () => {
+    setIsMarkingComplete(true);
+    setProgressNote(null);
+    const now = Date.now();
+    const sessionRef = doc(getFirebaseDb(), "sessions", session.id);
+
+    try {
+      await updateDoc(sessionRef, {
+        watchedAt: session.watchedAt ?? now,
+        completedAt: now,
+      });
+      setProgressNote("تم تسجيل إتمام الحصة وتحديث نسبة إنجازك بنجاح.");
+    } catch {
+      try {
+        await updateDoc(sessionRef, { watchedAt: session.watchedAt ?? now });
+        setProgressNote("تم تسجيل مشاهدة الحصة وتحديث نسبة إنجازك.");
+      } catch {
+        setProgressNote("تعذر تحديث حالة الإنجاز الآن. حاول مرة أخرى.");
+      }
+    } finally {
+      setIsMarkingComplete(false);
+    }
+  };
 
   const handleAddNote = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -95,6 +129,8 @@ const SessionDetailPanel = ({
     await deleteDoc(doc(getFirebaseDb(), "notes", noteDocId));
   };
 
+  const isCompleted = session.quizPassed || (!hasLinkedQuiz && Boolean(session.completedAt || session.watchedAt));
+
   return (
     <div className="session-detail-panel">
       <div className="session-detail-meta">
@@ -104,6 +140,18 @@ const SessionDetailPanel = ({
             <span>تاريخ الحصة: {formatSessionDate(session)}</span>
           </span>
           <span className="breadcrumb-chip">{formatCurriculumBreadcrumb(session.curriculum)}</span>
+          {session.groupName && (
+            <span className="status-pill badge-group">
+              <IconLayers size={12} />
+              <span>{session.groupName}</span>
+            </span>
+          )}
+          {typeof session.quizScore === "number" && (
+            <span className="status-pill badge-pass">
+              <IconCheckCircle size={12} />
+              <span className="tabular-nums">درجة الاختبار: {session.quizScore}%</span>
+            </span>
+          )}
         </div>
         {showStandaloneLink && (
           <Link href={`/dashboard/student/session?id=${session.id}`} className="btn-secondary btn-sm">
@@ -125,7 +173,21 @@ const SessionDetailPanel = ({
           {session.quizPassed ? <IconCheckCircle size={16} /> : <IconQuiz size={16} />}
           <span>{session.quizPassed ? "تم اجتياز الاختبار (عرض / مراجعة)" : "بدء اختبار الحصة"}</span>
         </button>
+
+        {!hasLinkedQuiz && !session.completedAt && (
+          <button
+            type="button"
+            className={isCompleted ? "btn-secondary" : "btn-emerald"}
+            disabled={isMarkingComplete}
+            onClick={() => void handleMarkCompleted()}
+          >
+            <IconCheckCircle size={15} />
+            <span>{isMarkingComplete ? "جارٍ التحديث..." : "تأكيد إتمام الحصة"}</span>
+          </button>
+        )}
       </div>
+
+      {progressNote && <p className="form-feedback">{progressNote}</p>}
 
       <div className="notes-section">
         <h4>

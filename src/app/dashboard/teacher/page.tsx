@@ -1,6 +1,6 @@
 "use client";
 
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -14,15 +14,20 @@ import {
   query,
   updateDoc,
   where,
+  writeBatch,
 } from "firebase/firestore";
 import { getFirebaseDb } from "@/utils/firebase";
 import { logoutUser } from "@/utils/auth";
 import { useAuthUser } from "@/utils/useAuthUser";
 import { formatArabicDate, getSessionIsoDate, toIsoDateInput } from "@/utils/dates";
 import { extractDriveFileId } from "@/utils/media";
+import { computeStudentProgress } from "@/utils/progress";
 import {
+  IconAlert,
   IconBook,
   IconCalendar,
+  IconCheckCircle,
+  IconLayers,
   IconLogout,
   IconPlus,
   IconQuiz,
@@ -30,14 +35,16 @@ import {
   IconUsers,
   IconVideo,
 } from "@/components/Icons";
+import GroupManager, { type GroupWithId } from "@/components/GroupManager";
 import QuizBuilder from "@/components/QuizBuilder";
 import StudentManager from "@/components/StudentManager";
 import SessionManager from "@/components/SessionManager";
 import TeacherInviteManager from "@/components/TeacherInviteManager";
-import type { SessionDoc, UserDoc } from "@/types";
+import type { GroupDoc, QuizDoc, SessionDoc, UserDoc } from "@/types";
 
 type SessionWithId = SessionDoc & { id: string };
-type Workspace = "overview" | "sessions" | "students" | "quiz" | "teachers";
+type Workspace = "overview" | "groups" | "sessions" | "students" | "quiz" | "teachers";
+type LinkTargetMode = "group" | "single" | "multi";
 
 const TeacherDashboardPage = () => {
   const router = useRouter();
@@ -46,7 +53,13 @@ const TeacherDashboardPage = () => {
 
   const [students, setStudents] = useState<UserDoc[]>([]);
   const [sessions, setSessions] = useState<SessionWithId[]>([]);
+  const [groups, setGroups] = useState<GroupWithId[]>([]);
+  const [quizzes, setQuizzes] = useState<QuizDoc[]>([]);
+
+  const [targetMode, setTargetMode] = useState<LinkTargetMode>("single");
+  const [selectedGroupId, setSelectedGroupId] = useState("");
   const [selectedStudentId, setSelectedStudentId] = useState("");
+  const [multiStudentIds, setMultiStudentIds] = useState<string[]>([]);
   const [videoTitle, setVideoTitle] = useState("");
   const [driveFileId, setDriveFileId] = useState("");
   const [sessionDate, setSessionDate] = useState(() => toIsoDateInput());
@@ -56,13 +69,17 @@ const TeacherDashboardPage = () => {
   const [feedback, setFeedback] = useState<string | null>(null);
   const [feedbackError, setFeedbackError] = useState<string | null>(null);
   const [editingSessionId, setEditingSessionId] = useState<string | null>(null);
+  const [editingBatchId, setEditingBatchId] = useState<string | null>(null);
+  const [applyEditToBatch, setApplyEditToBatch] = useState(true);
   const [sessionTrack, setSessionTrack] = useState<"foundation" | "term">("term");
   const [sessionTerm, setSessionTerm] = useState("الفصل الأول");
   const [sessionUnit, setSessionUnit] = useState("");
   const [sessionLesson, setSessionLesson] = useState("");
   const [workspace, setWorkspace] = useState<Workspace>("overview");
   const [quizStudentId, setQuizStudentId] = useState<string | undefined>();
+  const [quizGroupId, setQuizGroupId] = useState<string | undefined>();
   const [quizToEditId, setQuizToEditId] = useState<string | undefined>();
+  const [focusedStudentId, setFocusedStudentId] = useState<string | undefined>();
 
   useEffect(() => {
     if (!isLoading && (!firebaseUser || userDoc?.role !== "teacher")) {
@@ -74,29 +91,64 @@ const TeacherDashboardPage = () => {
     if (userDoc?.role !== "teacher") return;
 
     const db = getFirebaseDb();
-    const studentsQuery = query(collection(db, "users"), where("role", "==", "student"));
-    const unsubscribeStudents = onSnapshot(studentsQuery, (snapshot) => {
-      const loaded = snapshot.docs
-        .map((docSnapshot) => docSnapshot.data() as UserDoc)
-        .sort((a, b) => a.displayName.localeCompare(b.displayName, "ar"));
-      setStudents(loaded);
-    });
+    const unsubscribeStudents = onSnapshot(
+      query(collection(db, "users"), where("role", "==", "student")),
+      (snapshot) => {
+        const loaded = snapshot.docs
+          .map((docSnapshot) => docSnapshot.data() as UserDoc)
+          .sort((a, b) => a.displayName.localeCompare(b.displayName, "ar"));
+        setStudents(loaded);
+      },
+    );
 
-    const sessionsQuery = query(collection(db, "sessions"), orderBy("createdAt", "desc"));
-    const unsubscribeSessions = onSnapshot(sessionsQuery, (snapshot) => {
-      setSessions(
-        snapshot.docs.map((docSnapshot) => ({ ...(docSnapshot.data() as SessionDoc), id: docSnapshot.id })),
-      );
+    const unsubscribeSessions = onSnapshot(
+      query(collection(db, "sessions"), orderBy("createdAt", "desc")),
+      (snapshot) => {
+        setSessions(
+          snapshot.docs.map((docSnapshot) => ({ ...(docSnapshot.data() as SessionDoc), id: docSnapshot.id })),
+        );
+      },
+    );
+
+    const unsubscribeGroups = onSnapshot(
+      collection(db, "groups"),
+      (snapshot) => {
+        const loaded = snapshot.docs
+          .map((docSnapshot) => ({ ...(docSnapshot.data() as GroupDoc), id: docSnapshot.id }))
+          .sort((a, b) => b.createdAt - a.createdAt);
+        setGroups(loaded);
+      },
+      () => {
+        setGroups([]);
+      },
+    );
+
+    const unsubscribeQuizzes = onSnapshot(collection(db, "quizzes"), (snapshot) => {
+      setQuizzes(snapshot.docs.map((docSnapshot) => docSnapshot.data() as QuizDoc));
     });
 
     return () => {
       unsubscribeStudents();
       unsubscribeSessions();
+      unsubscribeGroups();
+      unsubscribeQuizzes();
     };
   }, [userDoc]);
 
+  const studentMap = useMemo(() => new Map(students.map((s) => [s.uid, s])), [students]);
+  const selectedGroup = useMemo(
+    () => groups.find((g) => g.id === selectedGroupId) ?? null,
+    [groups, selectedGroupId],
+  );
+  const editingBatchSiblings = useMemo(
+    () => (editingBatchId ? sessions.filter((s) => s.batchId === editingBatchId) : []),
+    [editingBatchId, sessions],
+  );
+
   const resetSessionForm = () => {
     setEditingSessionId(null);
+    setEditingBatchId(null);
+    setApplyEditToBatch(true);
     setVideoTitle("");
     setDriveFileId("");
     setSessionDate(toIsoDateInput());
@@ -111,46 +163,100 @@ const TeacherDashboardPage = () => {
     setFeedback(null);
     setFeedbackError(null);
 
-    if (!selectedStudentId || !videoTitle.trim() || !driveFileId.trim()) {
-      setFeedbackError("يرجى اختيار الطالب وتعبئة عنوان الجلسة ومعرّف ملف Google Drive.");
+    if (!videoTitle.trim() || !driveFileId.trim()) {
+      setFeedbackError("يرجى تعبئة عنوان الجلسة ومعرّف ملف Google Drive.");
       return;
     }
+
+    const db = getFirebaseDb();
+    const parsedOrder = sessionOrder.trim() ? Math.max(1, Math.round(Number(sessionOrder))) : undefined;
+    const cleanDate = sessionDate.trim() || toIsoDateInput();
+    const cleanDescription = sessionDescription.trim();
+    const curriculum: NonNullable<SessionDoc["curriculum"]> = {
+      track: sessionTrack,
+      ...(sessionTrack === "term" ? { term: sessionTerm.trim() || "الفصل الأول" } : {}),
+      ...(sessionUnit.trim() ? { unit: sessionUnit.trim() } : {}),
+      ...(sessionLesson.trim() ? { lesson: sessionLesson.trim() } : {}),
+    };
+    const cleanedDriveId = extractDriveFileId(driveFileId);
 
     setIsLinking(true);
 
     try {
-      const selectedStudent = students.find((student) => student.uid === selectedStudentId);
-      const parsedOrder = sessionOrder.trim() ? Math.max(1, Math.round(Number(sessionOrder))) : undefined;
-      const cleanDate = sessionDate.trim() || toIsoDateInput();
-      const cleanDescription = sessionDescription.trim();
-      const curriculum: NonNullable<SessionDoc["curriculum"]> = {
-        track: sessionTrack,
-        ...(sessionTrack === "term" ? { term: sessionTerm.trim() || "الفصل الأول" } : {}),
-        ...(sessionUnit.trim() ? { unit: sessionUnit.trim() } : {}),
-        ...(sessionLesson.trim() ? { lesson: sessionLesson.trim() } : {}),
-      };
-
-      const cleanedDriveId = extractDriveFileId(driveFileId);
-
       if (editingSessionId) {
-        // عند التعديل نحفظ الحقول المُعدَّلة فقط دون المساس بحالة اجتياز الاختبار (quizPassed)
-        // أو تاريخ المشاهدة (watchedAt) أو تاريخ الإنشاء الأصلي (createdAt) لئلا يفقد الطالب تقدّمه.
-        await updateDoc(doc(getFirebaseDb(), "sessions", editingSessionId), {
-          studentId: selectedStudentId,
-          gradeLevel: selectedStudent?.gradeLevel ? selectedStudent.gradeLevel : deleteField(),
+        const updatePayload = {
           videoTitle: videoTitle.trim(),
           driveFileId: cleanedDriveId,
           sessionDate: cleanDate,
           sessionOrder: parsedOrder && !Number.isNaN(parsedOrder) ? parsedOrder : deleteField(),
           description: cleanDescription ? cleanDescription : deleteField(),
           curriculum,
-        });
-        resetSessionForm();
-        setFeedback("تم تحديث بيانات الجلسة بنجاح مع الحفاظ الكامل على تقدّم الطالب.");
+        };
+
+        if (editingBatchId && applyEditToBatch && editingBatchSiblings.length > 1) {
+          const batch = writeBatch(db);
+          editingBatchSiblings.forEach((sibling) => {
+            batch.update(doc(db, "sessions", sibling.id), updatePayload);
+          });
+          await batch.commit();
+          resetSessionForm();
+          setFeedback(
+            `تم تحديث الحصة لجميع طلاب المجموعة (${editingBatchSiblings.length} طالب) مع الحفاظ التام على تقدّم كل طالب.`,
+          );
+        } else {
+          const selectedStudent = studentMap.get(selectedStudentId);
+          await updateDoc(doc(db, "sessions", editingSessionId), {
+            ...updatePayload,
+            ...(selectedStudentId ? { studentId: selectedStudentId } : {}),
+            gradeLevel: selectedStudent?.gradeLevel ? selectedStudent.gradeLevel : deleteField(),
+          });
+          resetSessionForm();
+          setFeedback("تم تحديث بيانات الجلسة بنجاح مع الحفاظ الكامل على تقدّم الطالب.");
+        }
+        return;
+      }
+
+      // تحديد قائمة الطلبة المستهدفين حسب وضع الربط (مجموعة / طالب واحد / عدة طلاب).
+      let targetStudentIds: string[] = [];
+      let activeGroup: GroupWithId | null = null;
+
+      if (targetMode === "group") {
+        if (!selectedGroup) {
+          setFeedbackError("يرجى اختيار المجموعة أولاً.");
+          setIsLinking(false);
+          return;
+        }
+        activeGroup = selectedGroup;
+        targetStudentIds = selectedGroup.studentIds.filter((uid) => studentMap.has(uid));
+        if (targetStudentIds.length === 0) {
+          setFeedbackError("المجموعة المختارة لا تحتوي على طلاب نشطين بعد.");
+          setIsLinking(false);
+          return;
+        }
+      } else if (targetMode === "multi") {
+        targetStudentIds = multiStudentIds.filter((uid) => studentMap.has(uid));
+        if (targetStudentIds.length === 0) {
+          setFeedbackError("اختر طالبًا واحدًا على الأقل من القائمة.");
+          setIsLinking(false);
+          return;
+        }
       } else {
+        if (!selectedStudentId) {
+          setFeedbackError("يرجى اختيار الطالب قبل الربط.");
+          setIsLinking(false);
+          return;
+        }
+        targetStudentIds = [selectedStudentId];
+      }
+
+      const now = Date.now();
+      const batchId = targetStudentIds.length > 1 || activeGroup ? crypto.randomUUID() : undefined;
+
+      if (targetStudentIds.length === 1 && !activeGroup) {
+        const student = studentMap.get(targetStudentIds[0]);
         const newSession: Omit<SessionDoc, "sessionId"> = {
-          studentId: selectedStudentId,
-          ...(selectedStudent?.gradeLevel ? { gradeLevel: selectedStudent.gradeLevel } : {}),
+          studentId: targetStudentIds[0],
+          ...(student?.gradeLevel ? { gradeLevel: student.gradeLevel } : {}),
           videoTitle: videoTitle.trim(),
           driveFileId: cleanedDriveId,
           quizPassed: false,
@@ -158,11 +264,42 @@ const TeacherDashboardPage = () => {
           ...(parsedOrder && !Number.isNaN(parsedOrder) ? { sessionOrder: parsedOrder } : {}),
           ...(cleanDescription ? { description: cleanDescription } : {}),
           curriculum,
-          createdAt: Date.now(),
+          createdAt: now,
         };
-        await addDoc(collection(getFirebaseDb(), "sessions"), newSession);
+        await addDoc(collection(db, "sessions"), newSession);
         resetSessionForm();
-        setFeedback("تم ربط الجلسة الجديدة بالطالب بنجاح.");
+        setFeedback(`تم ربط الحصة بالطالب ${student?.displayName ?? ""} بنجاح.`);
+      } else {
+        const batch = writeBatch(db);
+        const sessionsCol = collection(db, "sessions");
+        targetStudentIds.forEach((uid) => {
+          const student = studentMap.get(uid);
+          const ref = doc(sessionsCol);
+          const payload: Omit<SessionDoc, "sessionId"> = {
+            studentId: uid,
+            ...(student?.gradeLevel || activeGroup?.gradeLevel
+              ? { gradeLevel: student?.gradeLevel || activeGroup?.gradeLevel }
+              : {}),
+            videoTitle: videoTitle.trim(),
+            driveFileId: cleanedDriveId,
+            quizPassed: false,
+            sessionDate: cleanDate,
+            ...(activeGroup ? { groupId: activeGroup.id, groupName: activeGroup.name } : {}),
+            ...(batchId ? { batchId } : {}),
+            ...(parsedOrder && !Number.isNaN(parsedOrder) ? { sessionOrder: parsedOrder } : {}),
+            ...(cleanDescription ? { description: cleanDescription } : {}),
+            curriculum,
+            createdAt: now,
+          };
+          batch.set(ref, payload);
+        });
+        await batch.commit();
+        resetSessionForm();
+        setFeedback(
+          activeGroup
+            ? `تم ربط الحصة تلقائيًا بجميع طلبة مجموعة «${activeGroup.name}» (${targetStudentIds.length} طالب) دفعة واحدة.`
+            : `تم ربط الحصة تلقائيًا بـ ${targetStudentIds.length} طلاب دفعة واحدة.`,
+        );
       }
     } catch {
       setFeedbackError("تعذر حفظ الجلسة. تحقق من الاتصال وحاول مرة أخرى.");
@@ -172,6 +309,7 @@ const TeacherDashboardPage = () => {
   };
 
   const handleEditSession = (session: SessionWithId) => {
+    setTargetMode("single");
     setSelectedStudentId(session.studentId);
     setVideoTitle(session.videoTitle);
     setDriveFileId(session.driveFileId);
@@ -179,6 +317,8 @@ const TeacherDashboardPage = () => {
     setSessionOrder(session.sessionOrder ? String(session.sessionOrder) : "");
     setSessionDescription(session.description ?? "");
     setEditingSessionId(session.id);
+    setEditingBatchId(session.batchId ?? null);
+    setApplyEditToBatch(Boolean(session.batchId));
     setSessionTrack(session.curriculum?.track ?? "term");
     setSessionTerm(session.curriculum?.term ?? "الفصل الأول");
     setSessionUnit(session.curriculum?.unit ?? "");
@@ -214,14 +354,41 @@ const TeacherDashboardPage = () => {
   };
 
   const handleDeleteSession = async (sessionId: string) => {
-    if (!window.confirm("هل أنت متأكد من حذف هذه الجلسة نهائيًا؟ لن يتمكن الطالب من مشاهدتها بعد الحذف.")) return;
+    if (!window.confirm("هل أنت متأكد من حذف هذه الجلسة نهائيًا؟")) return;
     await deleteDoc(doc(getFirebaseDb(), "sessions", sessionId));
     if (editingSessionId === sessionId) resetSessionForm();
   };
 
+  const handleDeleteBatch = async (batchId: string, title: string) => {
+    const siblings = sessions.filter((s) => s.batchId === batchId);
+    if (siblings.length === 0) return;
+    if (
+      !window.confirm(
+        `هل أنت متأكد من حذف الحصة الجماعية «${title}» من حسابات جميع طلابها (${siblings.length} طالب)؟`,
+      )
+    ) {
+      return;
+    }
+    const batch = writeBatch(getFirebaseDb());
+    siblings.forEach((s) => batch.delete(doc(getFirebaseDb(), "sessions", s.id)));
+    await batch.commit();
+    if (editingBatchId === batchId) resetSessionForm();
+  };
+
   const openStudentSession = (student: UserDoc) => {
     resetSessionForm();
+    setTargetMode("single");
     setSelectedStudentId(student.uid);
+    setWorkspace("sessions");
+    window.setTimeout(() => {
+      sessionFormRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 60);
+  };
+
+  const openGroupSession = (group: GroupWithId) => {
+    resetSessionForm();
+    setTargetMode("group");
+    setSelectedGroupId(group.id);
     setWorkspace("sessions");
     window.setTimeout(() => {
       sessionFormRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -230,15 +397,44 @@ const TeacherDashboardPage = () => {
 
   const openStudentQuiz = (student: UserDoc) => {
     setQuizToEditId(undefined);
+    setQuizGroupId(undefined);
     setQuizStudentId(student.uid);
+    setWorkspace("quiz");
+  };
+
+  const openGroupQuiz = (group: GroupWithId) => {
+    setQuizToEditId(undefined);
+    setQuizStudentId(undefined);
+    setQuizGroupId(group.id);
     setWorkspace("quiz");
   };
 
   const openQuizForEdit = (quizId: string) => {
     setQuizStudentId(undefined);
+    setQuizGroupId(undefined);
     setQuizToEditId(quizId);
     setWorkspace("quiz");
   };
+
+  const studentProgressByUid = useMemo(() => {
+    const map = new Map<string, ReturnType<typeof computeStudentProgress>>();
+    students.forEach((student) => {
+      const studentSessions = sessions.filter((s) => s.studentId === student.uid);
+      map.set(student.uid, computeStudentProgress(studentSessions, quizzes));
+    });
+    return map;
+  }, [students, sessions, quizzes]);
+
+  const studentsNeedingAttention = useMemo(() => {
+    return students
+      .map((student) => {
+        const stats = studentProgressByUid.get(student.uid)!;
+        return { student, stats };
+      })
+      .filter(({ stats }) => stats.totalSessions > 0 && stats.progressPct < 70)
+      .sort((a, b) => a.stats.progressPct - b.stats.progressPct)
+      .slice(0, 6);
+  }, [students, studentProgressByUid]);
 
   if (isLoading || userDoc?.role !== "teacher") {
     return (
@@ -250,9 +446,17 @@ const TeacherDashboardPage = () => {
     );
   }
 
-  const passedCount = sessions.filter((s) => s.quizPassed).length;
-  const watchedCount = sessions.filter((s) => s.watchedAt).length;
-  const studentNameById = new Map(students.map((student) => [student.uid, student.displayName]));
+  const studentsWithSessions = students.filter(
+    (s) => (studentProgressByUid.get(s.uid)?.totalSessions ?? 0) > 0,
+  );
+  const averageProgress = studentsWithSessions.length
+    ? Math.round(
+        studentsWithSessions.reduce(
+          (sum, s) => sum + (studentProgressByUid.get(s.uid)?.progressPct ?? 0),
+          0,
+        ) / studentsWithSessions.length,
+      )
+    : 0;
 
   const recentThreshold = Date.now() - 14 * 24 * 60 * 60 * 1000;
   const recentActivity = [
@@ -261,8 +465,8 @@ const TeacherDashboardPage = () => {
       .map((s) => ({
         id: `new-${s.id}`,
         kind: "new" as const,
-        label: `حصة مضافة: ${s.videoTitle}`,
-        studentName: studentNameById.get(s.studentId) ?? "طالب",
+        label: `حصة مضافة: ${s.videoTitle}${s.groupName ? ` (${s.groupName})` : ""}`,
+        studentName: studentMap.get(s.studentId)?.displayName ?? "طالب",
         ts: s.createdAt,
       })),
     ...sessions
@@ -271,7 +475,7 @@ const TeacherDashboardPage = () => {
         id: `watch-${s.id}`,
         kind: "watch" as const,
         label: `تمت مشاهدة: ${s.videoTitle}`,
-        studentName: studentNameById.get(s.studentId) ?? "طالب",
+        studentName: studentMap.get(s.studentId)?.displayName ?? "طالب",
         ts: s.watchedAt!,
       })),
     ...sessions
@@ -280,13 +484,15 @@ const TeacherDashboardPage = () => {
       .map((s) => ({
         id: `pass-${s.id}`,
         kind: "pass" as const,
-        label: `اجتياز اختبار: ${s.videoTitle}`,
-        studentName: studentNameById.get(s.studentId) ?? "طالب",
-        ts: s.watchedAt ?? s.createdAt,
+        label: `اجتياز اختبار: ${s.videoTitle}${typeof s.quizScore === "number" ? ` (${s.quizScore}%)` : ""}`,
+        studentName: studentMap.get(s.studentId)?.displayName ?? "طالب",
+        ts: s.quizCompletedAt ?? s.watchedAt ?? s.createdAt,
       })),
   ]
     .sort((a, b) => b.ts - a.ts)
     .slice(0, 10);
+
+  const extractedPreviewId = driveFileId.trim() ? extractDriveFileId(driveFileId) : "";
 
   return (
     <main className="dashboard-shell">
@@ -299,7 +505,7 @@ const TeacherDashboardPage = () => {
             <span className="studio-divider" aria-hidden="true" />
             <div>
               <h1 className="studio-user-title">لوحة المعلّم — {userDoc.displayName}</h1>
-              <p className="studio-user-sub">إدارة الطلبة والحصص المسجلة والاختبارات</p>
+              <p className="studio-user-sub">إدارة المجموعات والطلبة والحصص المسجلة والاختبارات</p>
             </div>
           </div>
 
@@ -334,6 +540,15 @@ const TeacherDashboardPage = () => {
           </button>
           <button
             type="button"
+            className={workspace === "groups" ? "workspace-tab active" : "workspace-tab"}
+            onClick={() => setWorkspace("groups")}
+          >
+            <IconLayers size={16} />
+            <span>المجموعات</span>
+            <span className="workspace-tab-count">{groups.length}</span>
+          </button>
+          <button
+            type="button"
             className={workspace === "students" ? "workspace-tab active" : "workspace-tab"}
             onClick={() => setWorkspace("students")}
           >
@@ -357,6 +572,7 @@ const TeacherDashboardPage = () => {
           >
             <IconQuiz size={16} />
             <span>الاختبارات</span>
+            <span className="workspace-tab-count">{quizzes.length}</span>
           </button>
           {userDoc.isOwner && (
             <button
@@ -377,16 +593,16 @@ const TeacherDashboardPage = () => {
                 <div className="panel-header">
                   <div>
                     <h2>ملخص المنصة</h2>
-                    <p className="panel-subtitle">متابعة سريعة لحالة الطلبة والحصص المسجلة والاختبارات</p>
+                    <p className="panel-subtitle">متابعة فورية لطلبة المجموعات والحصص ونسب الإنجاز الفعلية</p>
                   </div>
                   <div className="form-actions-row">
                     <button type="button" className="primary-button" onClick={() => setWorkspace("sessions")}>
                       <IconPlus size={16} />
                       <span>ربط حصة جديدة</span>
                     </button>
-                    <button type="button" className="btn-secondary" onClick={() => setWorkspace("quiz")}>
-                      <IconQuiz size={15} />
-                      <span>بناء اختبار</span>
+                    <button type="button" className="btn-secondary" onClick={() => setWorkspace("groups")}>
+                      <IconLayers size={15} />
+                      <span>إدارة المجموعات</span>
                     </button>
                   </div>
                 </div>
@@ -397,29 +613,83 @@ const TeacherDashboardPage = () => {
                     <span>طالب مسجّل</span>
                   </div>
                   <div className="teacher-stat-card teacher-stat-card--sky">
+                    <strong>{groups.length}</strong>
+                    <span>مجموعة دراسية</span>
+                  </div>
+                  <div className="teacher-stat-card teacher-stat-card--coral">
                     <strong>{sessions.length}</strong>
                     <span>حصة مرتبطة</span>
                   </div>
-                  <div className="teacher-stat-card teacher-stat-card--coral">
-                    <strong>{watchedCount}</strong>
-                    <span>حصة تمت مشاهدتها</span>
-                  </div>
                   <div className="teacher-stat-card teacher-stat-card--lime">
-                    <strong>{passedCount}</strong>
-                    <span>اختبار مجتاز</span>
+                    <strong>{averageProgress}%</strong>
+                    <span>متوسط إنجاز الطلبة</span>
                   </div>
                 </div>
+              </article>
 
-                <div className="teacher-quick-actions">
-                  <button type="button" className="btn-secondary" onClick={() => setWorkspace("students")}>
-                    <IconUsers size={15} />
-                    <span>إدارة ملفات الطلاب</span>
-                  </button>
-                  <button type="button" className="btn-secondary" onClick={() => setWorkspace("sessions")}>
-                    <IconCalendar size={15} />
-                    <span>استعراض الجلسات حسب التاريخ والمسار</span>
-                  </button>
+              {groups.length > 0 && (
+                <article className="panel">
+                  <div className="panel-header">
+                    <h2>وصول سريع للمجموعات</h2>
+                    <button type="button" className="btn-secondary btn-sm" onClick={() => setWorkspace("groups")}>
+                      عرض الكل
+                    </button>
+                  </div>
+                  <ul className="session-list">
+                    {groups.slice(0, 5).map((group) => (
+                      <li key={group.id} className="list-row">
+                        <div className="list-row-info">
+                          <span className="session-title">{group.name}</span>
+                          <span className="student-email">{group.studentIds.length} طالب</span>
+                        </div>
+                        <button
+                          type="button"
+                          className="primary-button btn-sm"
+                          onClick={() => openGroupSession(group)}
+                        >
+                          <IconVideo size={13} />
+                          <span>ربط حصة</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </article>
+              )}
+
+              <article className={groups.length > 0 ? "panel" : "panel panel-wide"}>
+                <div className="panel-header">
+                  <h2>طلاب بحاجة لمتابعة</h2>
                 </div>
+                {studentsNeedingAttention.length > 0 ? (
+                  <ul className="session-list">
+                    {studentsNeedingAttention.map(({ student, stats }) => (
+                      <li key={student.uid} className="list-row">
+                        <div className="list-row-info">
+                          <span className="student-name">{student.displayName}</span>
+                          <span className="status-pill badge-draft">
+                            <IconAlert size={12} />
+                            <span className="tabular-nums">إنجاز {stats.progressPct}%</span>
+                          </span>
+                          <span className="student-email">
+                            ({stats.remainingCount} حصة متبقية من {stats.totalSessions})
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          className="btn-secondary btn-sm"
+                          onClick={() => {
+                            setFocusedStudentId(student.uid);
+                            setWorkspace("students");
+                          }}
+                        >
+                          فتح الملف
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="empty-state">ممتاز! جميع الطلبة يسيرون بوتيرة إنجاز جيدة.</p>
+                )}
               </article>
 
               <article className="panel panel-wide">
@@ -453,14 +723,35 @@ const TeacherDashboardPage = () => {
             </>
           )}
 
+          {workspace === "groups" && (
+            <article className="panel panel-wide">
+              <div className="panel-header">
+                <div>
+                  <h2>مجموعات الطلبة ({groups.length})</h2>
+                  <p className="panel-subtitle">
+                    كوّن مجموعات للطلبة الذين يحضرون معًا لربط أي حصة فيديو أو اختبار بجميع حساباتهم دفعة واحدة.
+                  </p>
+                </div>
+              </div>
+              <GroupManager
+                groups={groups}
+                students={students}
+                sessions={sessions}
+                quizzes={quizzes}
+                onLinkSessionToGroup={openGroupSession}
+                onCreateQuizForGroup={openGroupQuiz}
+              />
+            </article>
+          )}
+
           {workspace === "sessions" && (
             <>
               <article className="panel panel-wide" ref={sessionFormRef}>
                 <div className="panel-header">
                   <div>
-                    <h2>{editingSessionId ? "تعديل بيانات الجلسة" : "ربط حصة فيديو جديدة بطالب"}</h2>
+                    <h2>{editingSessionId ? "تعديل بيانات الحصة" : "ربط حصة فيديو جديدة"}</h2>
                     <p className="panel-subtitle">
-                      حدّد الطالب، تاريخ الحصة، والتصنيف المنهجي (المسار والوحدة والدرس) لتظهر مرتبة منطقيًا لدى الطالب.
+                      اربط الفيديو بمجموعة كاملة دفعة واحدة، أو بطالب محدد، أو بعدة طلاب تختارهم مع ضبط التاريخ والمسار.
                     </p>
                   </div>
                   {editingSessionId && (
@@ -472,7 +763,23 @@ const TeacherDashboardPage = () => {
 
                 {editingSessionId && (
                   <div className="edit-mode-banner">
-                    <strong>وضع التعديل نشط — سيتم تحديث بيانات هذه الحصة مع الحفاظ الكامل على سجل مشاهدة الطالب واختباره.</strong>
+                    <div>
+                      <strong>
+                        وضع التعديل نشط — سيتم حفظ التغييرات دون المساس بمشاهدة الطلبة أو درجات اختباراتهم.
+                      </strong>
+                      {editingBatchId && editingBatchSiblings.length > 1 && (
+                        <label className="checkbox-field" style={{ marginTop: 8 }}>
+                          <input
+                            type="checkbox"
+                            checked={applyEditToBatch}
+                            onChange={(event) => setApplyEditToBatch(event.target.checked)}
+                          />
+                          <span>
+                            تطبيق التعديل على جميع طلاب هذه الحصة الجماعية معًا ({editingBatchSiblings.length} طالب)
+                          </span>
+                        </label>
+                      )}
+                    </div>
                     <button type="button" className="btn-secondary btn-sm" onClick={resetSessionForm}>
                       إلغاء
                     </button>
@@ -480,22 +787,84 @@ const TeacherDashboardPage = () => {
                 )}
 
                 <form className="link-form" onSubmit={(event) => void handleLinkVideo(event)}>
+                  {!editingSessionId && (
+                    <div>
+                      <span className="math-inline-label" style={{ display: "block", marginBottom: 8 }}>
+                        توجيه الحصة إلى:
+                      </span>
+                      <div className="segmented-control" role="tablist" aria-label="نوع التوجيه">
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={targetMode === "group"}
+                          className={targetMode === "group" ? "segmented-btn active" : "segmented-btn"}
+                          onClick={() => setTargetMode("group")}
+                        >
+                          <IconLayers size={14} />
+                          <span>مجموعة كاملة ({groups.length})</span>
+                        </button>
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={targetMode === "single"}
+                          className={targetMode === "single" ? "segmented-btn active" : "segmented-btn"}
+                          onClick={() => setTargetMode("single")}
+                        >
+                          <IconUsers size={14} />
+                          <span>طالب واحد</span>
+                        </button>
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={targetMode === "multi"}
+                          className={targetMode === "multi" ? "segmented-btn active" : "segmented-btn"}
+                          onClick={() => setTargetMode("multi")}
+                        >
+                          <IconCheckCircle size={14} />
+                          <span>تحديد عدة طلاب</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
                   <div className="form-grid-2">
-                    <label className="field">
-                      <span>الطالب</span>
-                      <select
-                        required
-                        value={selectedStudentId}
-                        onChange={(event) => setSelectedStudentId(event.target.value)}
-                      >
-                        <option value="">اختر طالبًا</option>
-                        {students.map((student) => (
-                          <option key={student.uid} value={student.uid}>
-                            {student.displayName} — {student.gradeLevel ?? student.email}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
+                    {!editingSessionId && targetMode === "group" && (
+                      <label className="field">
+                        <span>اختر المجموعة</span>
+                        <select
+                          required
+                          value={selectedGroupId}
+                          onChange={(event) => setSelectedGroupId(event.target.value)}
+                        >
+                          <option value="">اختر مجموعة...</option>
+                          {groups.map((group) => (
+                            <option key={group.id} value={group.id}>
+                              {group.name} ({group.studentIds.length} طالب)
+                              {group.gradeLevel ? ` — ${group.gradeLevel}` : ""}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
+
+                    {(editingSessionId || targetMode === "single") && (
+                      <label className="field">
+                        <span>الطالب</span>
+                        <select
+                          required
+                          disabled={Boolean(editingSessionId && editingBatchId && applyEditToBatch)}
+                          value={selectedStudentId}
+                          onChange={(event) => setSelectedStudentId(event.target.value)}
+                        >
+                          <option value="">اختر طالبًا</option>
+                          {students.map((student) => (
+                            <option key={student.uid} value={student.uid}>
+                              {student.displayName} — {student.gradeLevel ?? student.email}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
 
                     <label className="field">
                       <span>عنوان الحصة / الفيديو</span>
@@ -504,19 +873,62 @@ const TeacherDashboardPage = () => {
                         type="text"
                         value={videoTitle}
                         onChange={(event) => setVideoTitle(event.target.value)}
-                        placeholder="مثال: الحصة 1 - حل المعادلات الخطية"
+                        placeholder="مثال: الحصة 3 - التكامل بالتعويض"
                       />
                     </label>
                   </div>
 
-                  {selectedStudentId && (
-                    <p className="linked-student-context">
-                      المرحلة الدراسية المرتبطة تلقائيًا من ملف الطالب:{" "}
-                      <strong>
-                        {students.find((student) => student.uid === selectedStudentId)?.gradeLevel ??
-                          "غير محددة في ملف الطالب"}
-                      </strong>
+                  {!editingSessionId && targetMode === "group" && selectedGroup && (
+                    <div className="linked-student-context">
+                      سترتبط هذه الحصة تلقائيًا بحسابات{" "}
+                      <strong>{selectedGroup.studentIds.filter((uid) => studentMap.has(uid)).length} طالب</strong> في
+                      مجموعة <strong>{selectedGroup.name}</strong>:{" "}
+                      {selectedGroup.studentIds
+                        .map((uid) => studentMap.get(uid)?.displayName)
+                        .filter(Boolean)
+                        .join("، ")}
+                    </div>
+                  )}
+
+                  {!editingSessionId && targetMode === "group" && groups.length === 0 && (
+                    <p className="auth-error">
+                      لا توجد مجموعات بعد. انتقل إلى تبويب «المجموعات» لإنشاء أول مجموعة.
                     </p>
+                  )}
+
+                  {!editingSessionId && targetMode === "multi" && (
+                    <fieldset className="student-assignment">
+                      <legend>اختر الطلاب المستهدفين ({multiStudentIds.length} محدد)</legend>
+                      <div className="student-assignment-grid">
+                        {students.map((student) => {
+                          const checked = multiStudentIds.includes(student.uid);
+                          return (
+                            <div
+                              key={student.uid}
+                              className={checked ? "student-assignment-row assigned" : "student-assignment-row"}
+                            >
+                              <label className="checkbox-field">
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={(event) =>
+                                    setMultiStudentIds((prev) =>
+                                      event.target.checked
+                                        ? [...prev, student.uid]
+                                        : prev.filter((id) => id !== student.uid),
+                                    )
+                                  }
+                                />
+                                <span>
+                                  <strong>{student.displayName}</strong>
+                                  {student.gradeLevel ? ` · ${student.gradeLevel}` : ""}
+                                </span>
+                              </label>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </fieldset>
                   )}
 
                   <div className="form-grid-3">
@@ -555,6 +967,12 @@ const TeacherDashboardPage = () => {
                       />
                     </label>
                   </div>
+
+                  {extractedPreviewId && (
+                    <p className="quiz-hint">
+                      معرّف الملف المستخرج: <code dir="ltr">{extractedPreviewId}</code>
+                    </p>
+                  )}
 
                   <div className="curriculum-grid">
                     <label className="field">
@@ -605,17 +1023,22 @@ const TeacherDashboardPage = () => {
                     />
                   </label>
 
-                  <p className="quiz-hint">
-                    تأكد من مشاركة ملف الفيديو على Google Drive كـ «أي شخص لديه الرابط: عارض» مع تفعيل
-                    «تقييد التنزيل والطباعة والنسخ». يمكنك لصق الرابط الكامل أو المعرّف مباشرة.
-                  </p>
-
                   {feedbackError && <p className="auth-error">{feedbackError}</p>}
                   {feedback && <p className="form-feedback">{feedback}</p>}
 
                   <div className="form-actions-row">
                     <button type="submit" className="primary-button" disabled={isLinking}>
-                      {isLinking ? "جارٍ الحفظ..." : editingSessionId ? "حفظ تعديلات الحصة" : "ربط الحصة بالطالب"}
+                      {isLinking
+                        ? "جارٍ الحفظ والربط..."
+                        : editingSessionId
+                          ? editingBatchId && applyEditToBatch && editingBatchSiblings.length > 1
+                            ? `حفظ التعديل للمجموعة (${editingBatchSiblings.length} طالب)`
+                            : "حفظ تعديلات الحصة"
+                          : targetMode === "group" && selectedGroup
+                            ? `ربط الحصة بمجموعة «${selectedGroup.name}»`
+                            : targetMode === "multi"
+                              ? `ربط الحصة بـ ${multiStudentIds.length} طلاب`
+                              : "ربط الحصة بالطالب"}
                     </button>
                     {editingSessionId && (
                       <button type="button" className="btn-secondary" onClick={resetSessionForm}>
@@ -631,17 +1054,20 @@ const TeacherDashboardPage = () => {
                   <div>
                     <h2>الجلسات المرتبطة ({sessions.length})</h2>
                     <p className="panel-subtitle">
-                      رتّب الجلسات حسب المسار الدراسي أو الخط الزمني بالتواريخ أو حسب الطالب، وعاين أي فيديو مباشرة.
+                      رتّب الجلسات حسب المسار أو التاريخ أو المجموعة أو الطالب، وعدّل أو عاين أي فيديو مباشرة.
                     </p>
                   </div>
                 </div>
                 <SessionManager
                   sessions={sessions}
                   students={students}
+                  groups={groups}
+                  quizzes={quizzes}
                   teacherEmail={userDoc.email}
                   onEdit={handleEditSession}
                   onCopy={(session) => void handleCopySession(session)}
                   onDelete={(sessionId) => void handleDeleteSession(sessionId)}
+                  onDeleteBatch={(batchId, title) => void handleDeleteBatch(batchId, title)}
                 />
               </article>
             </>
@@ -653,12 +1079,16 @@ const TeacherDashboardPage = () => {
                 <div>
                   <h2>ملفات وإدارة الطلاب ({students.length})</h2>
                   <p className="panel-subtitle">
-                    أضف طلابًا جددًا، وافتح ملف أي طالب لإدارة أجهزته وحصصه المرتبة بالتاريخ واختباراته.
+                    تابع نسبة إنجاز كل طالب فورًا، وافتح ملفه لإدارة حصصه ومجموعاته وأجهزته أو طباعة تقريره.
                   </p>
                 </div>
               </div>
               <StudentManager
                 students={students}
+                sessions={sessions}
+                groups={groups}
+                quizzes={quizzes}
+                initialSelectedStudentId={focusedStudentId}
                 isOwner={userDoc.isOwner}
                 onAddSession={openStudentSession}
                 onAddQuiz={openStudentQuiz}
@@ -675,20 +1105,24 @@ const TeacherDashboardPage = () => {
                 <div>
                   <h2>منظومة بناء وإدارة الاختبارات</h2>
                   <p className="panel-subtitle">
-                    أنشئ اختبارات يومية أو شاملة بمعادلات رياضية ورسوم بيانية، وعدّل المسودات أو الاختبارات المنشورة بسهولة.
+                    أنشئ اختبارات يومية أو شاملة، وكلف مجموعة كاملة بضغطة واحدة مع ربط تلقائي لحصة كل طالب.
                   </p>
                 </div>
               </div>
               <QuizBuilder
-                sessions={sessions.map(({ id, videoTitle, studentId, sessionDate, createdAt }) => ({
+                sessions={sessions.map(({ id, videoTitle, studentId, sessionDate, createdAt, batchId, groupId }) => ({
                   id,
                   videoTitle,
                   studentId,
                   sessionDate,
                   createdAt,
+                  batchId,
+                  groupId,
                 }))}
                 students={students}
+                groups={groups}
                 assignedStudentId={quizStudentId}
+                initialGroupId={quizGroupId}
                 initialEditQuizId={quizToEditId}
               />
             </article>

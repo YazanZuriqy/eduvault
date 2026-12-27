@@ -10,6 +10,7 @@ import {
   formatCurriculumBreadcrumb,
   formatSessionDate,
 } from "@/utils/dates";
+import { buildQuizSessionSet, computeStudentProgress, getSessionVisualStatus } from "@/utils/progress";
 import {
   IconBook,
   IconCalendar,
@@ -17,11 +18,14 @@ import {
   IconClock,
   IconEdit,
   IconEye,
+  IconLayers,
   IconPlus,
+  IconPrinter,
   IconQuiz,
   IconTrash,
 } from "@/components/Icons";
 import DriveFolderExplorer from "@/components/DriveFolderExplorer";
+import type { GroupWithId } from "@/components/GroupManager";
 import type { QuizDoc, SessionDoc, StudentCredentialDoc, UserDoc } from "@/types";
 
 type SessionWithId = SessionDoc & { id: string };
@@ -29,6 +33,7 @@ type QuizWithId = QuizDoc & { id: string };
 
 interface StudentProfileProps {
   student: UserDoc;
+  studentGroups: GroupWithId[];
   onClose: () => void;
   onAddSession: (student: UserDoc) => void;
   onAddQuiz: (student: UserDoc) => void;
@@ -39,6 +44,7 @@ interface StudentProfileProps {
 
 const StudentProfile = ({
   student,
+  studentGroups,
   onClose,
   onAddSession,
   onAddQuiz,
@@ -131,6 +137,9 @@ const StudentProfile = ({
     }
   };
 
+  const quizSessionIds = useMemo(() => buildQuizSessionSet(quizzes), [quizzes]);
+  const stats = useMemo(() => computeStudentProgress(sessions, quizzes), [sessions, quizzes]);
+
   const sessionsByCurriculum = useMemo(() => {
     const grouped: Record<string, SessionWithId[]> = {};
     [...sessions]
@@ -142,56 +151,65 @@ const StudentProfile = ({
     return Object.entries(grouped);
   }, [sessions]);
 
-  const watchedCount = sessions.filter((session) => session.watchedAt).length;
-  const completedSessions = sessions.filter((session) => session.quizPassed).length;
-  const progress = sessions.length ? Math.round((completedSessions / sessions.length) * 100) : 0;
-
-  const renderSessionRow = (session: SessionWithId) => (
-    <li key={session.id} className="session-card-item">
-      <div className="session-card-top">
-        <div className="session-card-main">
-          <div className="session-card-title-row">
-            {session.sessionOrder && <span className="session-order-pill">#{session.sessionOrder}</span>}
-            <span className="session-title">{session.videoTitle}</span>
-            <span className="date-chip">
-              <IconCalendar size={12} />
-              <span>{formatSessionDate(session)}</span>
-            </span>
+  const renderSessionRow = (session: SessionWithId) => {
+    const visualStatus = getSessionVisualStatus(session, quizSessionIds);
+    return (
+      <li key={session.id} className="session-card-item">
+        <div className="session-card-top">
+          <div className="session-card-main">
+            <div className="session-card-title-row">
+              {session.sessionOrder && <span className="session-order-pill">#{session.sessionOrder}</span>}
+              <span className="session-title">{session.videoTitle}</span>
+              <span className="date-chip">
+                <IconCalendar size={12} />
+                <span>{formatSessionDate(session)}</span>
+              </span>
+              {session.groupName && (
+                <span className="status-pill badge-group">
+                  <IconLayers size={11} />
+                  <span>{session.groupName}</span>
+                </span>
+              )}
+            </div>
+            <div className="session-meta-row">
+              {sessionView === "timeline" && (
+                <span className="breadcrumb-chip">{formatCurriculumBreadcrumb(session.curriculum)}</span>
+              )}
+              {visualStatus === "completed" ? (
+                <span className="status-pill badge-pass">
+                  <IconCheckCircle size={12} />
+                  <span>
+                    {session.quizPassed && typeof session.quizScore === "number"
+                      ? `مكتمل (${session.quizScore}%)`
+                      : "مكتمل"}
+                  </span>
+                </span>
+              ) : visualStatus === "watched_needs_quiz" ? (
+                <span className="status-pill badge-watched">
+                  <IconEye size={12} />
+                  <span>شوهدت {formatArabicDate(session.watchedAt!)} · بانتظار الاختبار</span>
+                </span>
+              ) : (
+                <span className="status-pill badge-unwatched">
+                  <IconClock size={12} />
+                  <span>لم تُشاهد</span>
+                </span>
+              )}
+            </div>
           </div>
-          <div className="session-meta-row">
-            {sessionView === "timeline" && (
-              <span className="breadcrumb-chip">{formatCurriculumBreadcrumb(session.curriculum)}</span>
-            )}
-            {session.quizPassed ? (
-              <span className="status-pill badge-pass">
-                <IconCheckCircle size={12} />
-                <span>مكتمل</span>
-              </span>
-            ) : session.watchedAt ? (
-              <span className="status-pill badge-watched">
-                <IconEye size={12} />
-                <span>شوهدت {formatArabicDate(session.watchedAt)}</span>
-              </span>
-            ) : (
-              <span className="status-pill badge-unwatched">
-                <IconClock size={12} />
-                <span>لم تُشاهد</span>
-              </span>
-            )}
+          <div className="list-row-actions no-print">
+            <button type="button" className="btn-secondary btn-sm" onClick={() => onEditSession(session)}>
+              <IconEdit size={13} />
+              <span>تعديل</span>
+            </button>
+            <button type="button" className="btn-danger btn-sm" onClick={() => onDeleteSession(session.id)}>
+              <IconTrash size={13} />
+            </button>
           </div>
         </div>
-        <div className="list-row-actions">
-          <button type="button" className="btn-secondary btn-sm" onClick={() => onEditSession(session)}>
-            <IconEdit size={13} />
-            <span>تعديل</span>
-          </button>
-          <button type="button" className="btn-danger btn-sm" onClick={() => onDeleteSession(session.id)}>
-            <IconTrash size={13} />
-          </button>
-        </div>
-      </div>
-    </li>
-  );
+      </li>
+    );
+  };
 
   return (
     <section className="student-profile" aria-label={`ملف ${student.displayName}`}>
@@ -202,32 +220,50 @@ const StudentProfile = ({
             <bdi dir="ltr">{student.email}</bdi>
             {student.gradeLevel ? ` · ${student.gradeLevel}` : ""}
           </p>
+          {studentGroups.length > 0 && (
+            <div className="session-meta-row" style={{ marginTop: 8 }}>
+              {studentGroups.map((group) => (
+                <span key={group.id} className="status-pill badge-group">
+                  <IconLayers size={12} />
+                  <span>{group.name}</span>
+                </span>
+              ))}
+            </div>
+          )}
         </div>
-        <button type="button" className="btn-secondary" onClick={onClose}>
-          إغلاق الملف
-        </button>
+        <div className="form-actions-row no-print">
+          <button type="button" className="btn-secondary btn-sm" onClick={() => window.print()}>
+            <IconPrinter size={14} />
+            <span>طباعة التقرير</span>
+          </button>
+          <button type="button" className="btn-secondary btn-sm" onClick={onClose}>
+            إغلاق الملف
+          </button>
+        </div>
       </header>
 
       <div className="student-report-grid">
         <div>
-          <strong>{sessions.length}</strong>
+          <strong>{stats.totalSessions}</strong>
           <span>حصص مخصصة</span>
         </div>
         <div>
-          <strong>{watchedCount}</strong>
-          <span>تمت مشاهدتها</span>
+          <strong>{stats.watchedCount}</strong>
+          <span>تمت مشاهدتها ({stats.watchPct}%)</span>
         </div>
         <div>
-          <strong>{completedSessions}</strong>
-          <span>اختبارات مجتازة</span>
+          <strong>{stats.completedCount}</strong>
+          <span>حصص مكتملة</span>
         </div>
         <div>
-          <strong>{progress}%</strong>
-          <span>نسبة الإنجاز</span>
+          <strong>{stats.progressPct}%</strong>
+          <span>
+            نسبة الإنجاز{stats.averageQuizScore !== null ? ` · متوسط الاختبار ${stats.averageQuizScore}%` : ""}
+          </span>
         </div>
       </div>
 
-      <div className="student-profile-actions">
+      <div className="student-profile-actions no-print">
         <button type="button" className="primary-button" onClick={() => onAddSession(student)}>
           <IconPlus size={15} />
           <span>ربط حصة فيديو لهذا الطالب</span>
@@ -239,7 +275,7 @@ const StudentProfile = ({
       </div>
 
       <div className="student-profile-columns">
-        <form className="link-form" onSubmit={(event) => void handleSave(event)}>
+        <form className="link-form no-print" onSubmit={(event) => void handleSave(event)}>
           <h3>بيانات الحساب والأجهزة</h3>
           <label className="field">
             <span>الاسم الكامل</span>
@@ -314,7 +350,7 @@ const StudentProfile = ({
         <div className="student-activity">
           <div className="quiz-library-header">
             <h3>الحصص المسجلة ({sessions.length})</h3>
-            <div className="segmented-control" role="tablist" aria-label="عرض حصص الطالب">
+            <div className="segmented-control no-print" role="tablist" aria-label="عرض حصص الطالب">
               <button
                 type="button"
                 role="tab"
@@ -377,7 +413,7 @@ const StudentProfile = ({
                       </span>
                     )}
                   </div>
-                  <div className="list-row-actions">
+                  <div className="list-row-actions no-print">
                     <button type="button" className="btn-secondary btn-sm" onClick={() => onEditQuiz(quiz.id)}>
                       <IconEdit size={13} />
                       <span>تحرير</span>
@@ -389,10 +425,10 @@ const StudentProfile = ({
           )}
 
           {student.driveFolderId && (
-            <>
-              <h3>ملفات الطالب على Google Drive</h3>
+            <div className="no-print">
+              <h3 style={{ marginBottom: 10 }}>ملفات الطالب على Google Drive</h3>
               <DriveFolderExplorer rootFolderId={student.driveFolderId} />
-            </>
+            </div>
           )}
         </div>
       </div>

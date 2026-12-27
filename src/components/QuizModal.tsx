@@ -175,8 +175,31 @@ const QuizModal = ({ sessionId, quizId, studentId, onClose }: QuizModalProps) =>
       const scorePercent = totalPoints > 0 ? Math.round((earnedPoints / totalPoints) * 100) : 0;
       const passed = scorePercent >= (quiz.passThreshold ?? 100);
 
-      if (passed && sessionId) {
-        await updateDoc(doc(getFirebaseDb(), "sessions", sessionId), { quizPassed: true });
+      if (sessionId) {
+        const now = Date.now();
+        const sessionRef = doc(getFirebaseDb(), "sessions", sessionId);
+        if (passed) {
+          try {
+            await updateDoc(sessionRef, {
+              quizPassed: true,
+              quizScore: scorePercent,
+              quizCompletedAt: now,
+              completedAt: now,
+            });
+          } catch {
+            // بديل احتياطي للتوافق مع القواعد القديمة في حال عدم نشر القواعد الجديدة بعد.
+            await updateDoc(sessionRef, { quizPassed: true });
+          }
+        } else {
+          try {
+            await updateDoc(sessionRef, {
+              quizScore: scorePercent,
+              quizCompletedAt: now,
+            });
+          } catch {
+            // تجاهل بهدوء إذا كانت القواعد لا تسمح بتسجيل درجة المحاولة غير المجتازة.
+          }
+        }
       }
 
       setResult({ earnedPoints, totalPoints, scorePercent, passed, perQuestionCorrect });

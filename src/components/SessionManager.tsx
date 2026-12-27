@@ -9,6 +9,7 @@ import {
   formatSessionDate,
   getSessionTimestamp,
 } from "@/utils/dates";
+import { buildQuizSessionSet, getSessionVisualStatus } from "@/utils/progress";
 import {
   IconBook,
   IconCalendar,
@@ -18,71 +19,92 @@ import {
   IconCopy,
   IconEdit,
   IconEye,
+  IconLayers,
   IconPlay,
   IconSearch,
   IconTrash,
   IconUsers,
 } from "@/components/Icons";
 import VideoPlayer from "@/components/VideoPlayer";
-import type { SessionDoc, UserDoc } from "@/types";
+import type { GroupWithId } from "@/components/GroupManager";
+import type { QuizDoc, SessionDoc, UserDoc } from "@/types";
 
 type SessionWithId = SessionDoc & { id: string };
-type GroupMode = "curriculum" | "timeline" | "student";
-type StatusFilter = "all" | "passed" | "watched" | "unwatched";
+type GroupMode = "curriculum" | "timeline" | "group" | "student";
+type StatusFilter = "all" | "completed" | "watched" | "unwatched";
 
 interface SessionManagerProps {
   sessions: SessionWithId[];
   students: UserDoc[];
+  groups: GroupWithId[];
+  quizzes: QuizDoc[];
   teacherEmail: string;
   onEdit: (session: SessionWithId) => void;
   onCopy: (session: SessionWithId) => void;
   onDelete: (sessionId: string) => void;
+  onDeleteBatch?: (batchId: string, title: string) => void;
 }
 
-const SessionManager = ({ sessions, students, teacherEmail, onEdit, onCopy, onDelete }: SessionManagerProps) => {
+const SessionManager = ({
+  sessions,
+  students,
+  groups,
+  quizzes,
+  teacherEmail,
+  onEdit,
+  onCopy,
+  onDelete,
+  onDeleteBatch,
+}: SessionManagerProps) => {
   const [groupMode, setGroupMode] = useState<GroupMode>("curriculum");
   const [sortDirection, setSortDirection] = useState<"desc" | "asc">("desc");
   const [searchTerm, setSearchTerm] = useState("");
   const [studentFilter, setStudentFilter] = useState("all");
-  const [gradeFilter, setGradeFilter] = useState("all");
+  const [groupFilter, setGroupFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const [previewSessionId, setPreviewSessionId] = useState<string | null>(null);
 
   const studentMap = useMemo(() => new Map(students.map((student) => [student.uid, student])), [students]);
+  const groupMap = useMemo(() => new Map(groups.map((g) => [g.id, g])), [groups]);
+  const quizSessionIds = useMemo(() => buildQuizSessionSet(quizzes), [quizzes]);
 
-  const gradeOptions = useMemo(() => {
-    const set = new Set<string>();
-    sessions.forEach((session) => {
-      const grade = session.gradeLevel ?? studentMap.get(session.studentId)?.gradeLevel;
-      if (grade) set.add(grade);
+  const batchCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    sessions.forEach((s) => {
+      if (s.batchId) counts.set(s.batchId, (counts.get(s.batchId) ?? 0) + 1);
     });
-    return [...set].sort((a, b) => a.localeCompare(b, "ar"));
-  }, [sessions, studentMap]);
+    return counts;
+  }, [sessions]);
 
   const filteredSessions = useMemo(() => {
     const needle = searchTerm.trim().toLowerCase();
     return sessions
       .filter((session) => {
         if (studentFilter !== "all" && session.studentId !== studentFilter) return false;
-        const effectiveGrade = session.gradeLevel ?? studentMap.get(session.studentId)?.gradeLevel ?? "";
-        if (gradeFilter !== "all" && effectiveGrade !== gradeFilter) return false;
-        if (statusFilter === "passed" && !session.quizPassed) return false;
-        if (statusFilter === "watched" && (!session.watchedAt || session.quizPassed)) return false;
-        if (statusFilter === "unwatched" && (session.watchedAt || session.quizPassed)) return false;
+        if (groupFilter !== "all") {
+          if (groupFilter === "none" && session.groupId) return false;
+          if (groupFilter !== "none" && session.groupId !== groupFilter) return false;
+        }
+        const status = getSessionVisualStatus(session, quizSessionIds);
+        if (statusFilter === "completed" && status !== "completed") return false;
+        if (statusFilter === "watched" && status !== "watched_needs_quiz") return false;
+        if (statusFilter === "unwatched" && status !== "unwatched") return false;
         if (!needle) return true;
         const studentName = studentMap.get(session.studentId)?.displayName.toLowerCase() ?? "";
         const breadcrumb = formatCurriculumBreadcrumb(session.curriculum).toLowerCase();
+        const groupName = (session.groupName ?? (session.groupId ? groupMap.get(session.groupId)?.name : "") ?? "").toLowerCase();
         return (
           session.videoTitle.toLowerCase().includes(needle) ||
           studentName.includes(needle) ||
           breadcrumb.includes(needle) ||
+          groupName.includes(needle) ||
           (session.description?.toLowerCase().includes(needle) ?? false) ||
           formatSessionDate(session).toLowerCase().includes(needle)
         );
       })
       .sort((a, b) => compareSessionsChronological(a, b, sortDirection));
-  }, [sessions, studentFilter, gradeFilter, statusFilter, searchTerm, sortDirection, studentMap]);
+  }, [sessions, studentFilter, groupFilter, statusFilter, searchTerm, sortDirection, studentMap, groupMap, quizSessionIds]);
 
   const toggleGroup = (groupKey: string) => {
     setCollapsedGroups((prev) => ({ ...prev, [groupKey]: !prev[groupKey] }));
@@ -92,6 +114,9 @@ const SessionManager = ({ sessions, students, teacherEmail, onEdit, onCopy, onDe
     const student = studentMap.get(session.studentId);
     const isPreviewing = previewSessionId === session.id;
     const breadcrumb = formatCurriculumBreadcrumb(session.curriculum);
+    const visualStatus = getSessionVisualStatus(session, quizSessionIds);
+    const groupLabel = session.groupId ? groupMap.get(session.groupId)?.name ?? session.groupName : session.groupName;
+    const batchCount = session.batchId ? batchCounts.get(session.batchId) ?? 1 : 1;
 
     return (
       <div key={session.id} className="session-card-item">
@@ -104,20 +129,32 @@ const SessionManager = ({ sessions, students, teacherEmail, onEdit, onCopy, onDe
                 <IconCalendar size={13} />
                 <span>{formatSessionDate(session)}</span>
               </span>
+              {groupLabel && (
+                <span className="status-pill badge-group">
+                  <IconLayers size={12} />
+                  <span>{groupLabel}</span>
+                </span>
+              )}
             </div>
 
             <div className="session-meta-row">
               <span className="session-student">{student?.displayName ?? "طالب غير مسجّل"}</span>
               <span className="breadcrumb-chip">{breadcrumb}</span>
-              {session.quizPassed ? (
+              {visualStatus === "completed" ? (
                 <span className="status-pill badge-pass">
                   <IconCheckCircle size={13} />
-                  <span>اجتاز الاختبار</span>
+                  <span>
+                    {session.quizPassed
+                      ? typeof session.quizScore === "number"
+                        ? `مجتاز (${session.quizScore}%)`
+                        : "اجتاز الاختبار"
+                      : "مكتملة"}
+                  </span>
                 </span>
-              ) : session.watchedAt ? (
+              ) : visualStatus === "watched_needs_quiz" ? (
                 <span className="status-pill badge-watched">
                   <IconEye size={13} />
-                  <span>شوهدت ({formatArabicDate(session.watchedAt)})</span>
+                  <span>شوهدت ({formatArabicDate(session.watchedAt!)}) · بانتظار الاختبار</span>
                 </span>
               ) : (
                 <span className="status-pill badge-unwatched">
@@ -137,7 +174,7 @@ const SessionManager = ({ sessions, students, teacherEmail, onEdit, onCopy, onDe
               onClick={() => setPreviewSessionId(isPreviewing ? null : session.id)}
             >
               <IconPlay size={14} />
-              <span>{isPreviewing ? "إخفاء المعاينة" : "معاينة"}</span>
+              <span>{isPreviewing ? "إخفاء" : "معاينة"}</span>
             </button>
             <button type="button" className="btn-secondary btn-sm" onClick={() => onEdit(session)}>
               <IconEdit size={14} />
@@ -151,6 +188,16 @@ const SessionManager = ({ sessions, students, teacherEmail, onEdit, onCopy, onDe
               <IconTrash size={14} />
               <span>حذف</span>
             </button>
+            {onDeleteBatch && session.batchId && batchCount > 1 && (
+              <button
+                type="button"
+                className="btn-danger btn-sm"
+                title="حذف هذه الحصة من جميع طلاب المجموعة"
+                onClick={() => onDeleteBatch(session.batchId!, session.videoTitle)}
+              >
+                <span>حذف للمجموعة ({batchCount})</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -175,7 +222,7 @@ const SessionManager = ({ sessions, students, teacherEmail, onEdit, onCopy, onDe
                 type="search"
                 value={searchTerm}
                 onChange={(event) => setSearchTerm(event.target.value)}
-                placeholder="العنوان، الطالب، الوحدة، الدرس..."
+                placeholder="العنوان، الطالب، المجموعة، الدرس..."
               />
             </div>
           </label>
@@ -193,12 +240,13 @@ const SessionManager = ({ sessions, students, teacherEmail, onEdit, onCopy, onDe
           </label>
 
           <label className="field">
-            <span>المرحلة الدراسية</span>
-            <select value={gradeFilter} onChange={(event) => setGradeFilter(event.target.value)}>
-              <option value="all">كل المراحل</option>
-              {gradeOptions.map((grade) => (
-                <option key={grade} value={grade}>
-                  {grade}
+            <span>المجموعة</span>
+            <select value={groupFilter} onChange={(event) => setGroupFilter(event.target.value)}>
+              <option value="all">كل المجموعات والفردي</option>
+              <option value="none">حصص فردية فقط</option>
+              {groups.map((group) => (
+                <option key={group.id} value={group.id}>
+                  {group.name}
                 </option>
               ))}
             </select>
@@ -208,8 +256,8 @@ const SessionManager = ({ sessions, students, teacherEmail, onEdit, onCopy, onDe
             <span>حالة الإنجاز</span>
             <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as StatusFilter)}>
               <option value="all">الكل</option>
-              <option value="passed">اجتاز الاختبار</option>
-              <option value="watched">شوهدت فقط</option>
+              <option value="completed">مكتملة</option>
+              <option value="watched">شوهدت (بانتظار اختبار)</option>
               <option value="unwatched">لم تُشاهد بعد</option>
             </select>
           </label>
@@ -225,7 +273,7 @@ const SessionManager = ({ sessions, students, teacherEmail, onEdit, onCopy, onDe
               onClick={() => setGroupMode("curriculum")}
             >
               <IconBook size={14} />
-              <span>حسب المرحلة والمسار</span>
+              <span>حسب المسار</span>
             </button>
             <button
               type="button"
@@ -235,7 +283,17 @@ const SessionManager = ({ sessions, students, teacherEmail, onEdit, onCopy, onDe
               onClick={() => setGroupMode("timeline")}
             >
               <IconCalendar size={14} />
-              <span>الخط الزمني بالتاريخ</span>
+              <span>بالتاريخ</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={groupMode === "group"}
+              className={groupMode === "group" ? "segmented-btn active" : "segmented-btn"}
+              onClick={() => setGroupMode("group")}
+            >
+              <IconLayers size={14} />
+              <span>حسب المجموعة</span>
             </button>
             <button
               type="button"
@@ -281,7 +339,9 @@ const SessionManager = ({ sessions, students, teacherEmail, onEdit, onCopy, onDe
           }, {}),
         ).map(([grade, gradeSessions]) => {
           const isCollapsed = Boolean(collapsedGroups[`grade:${grade}`]);
-          const completedInGrade = gradeSessions.filter((s) => s.quizPassed).length;
+          const completedInGrade = gradeSessions.filter(
+            (s) => getSessionVisualStatus(s, quizSessionIds) === "completed",
+          ).length;
           const byCurriculum = gradeSessions.reduce<Record<string, SessionWithId[]>>((acc, session) => {
             const label = formatCurriculumBreadcrumb(session.curriculum);
             (acc[label] ??= []).push(session);
@@ -299,7 +359,7 @@ const SessionManager = ({ sessions, students, teacherEmail, onEdit, onCopy, onDe
                 <div className="session-group-title-wrap">
                   <h3 className="session-group-title">{grade}</h3>
                   <span className="session-group-meta">
-                    {gradeSessions.length} حصة · {completedInGrade} مجتازة
+                    {gradeSessions.length} حصة · {completedInGrade} مكتملة
                   </span>
                 </div>
                 <IconChevronDown size={18} className={isCollapsed ? "chevron-icon" : "chevron-icon rotated"} />
@@ -351,6 +411,44 @@ const SessionManager = ({ sessions, students, teacherEmail, onEdit, onCopy, onDe
           );
         })}
 
+      {groupMode === "group" &&
+        Object.entries(
+          filteredSessions.reduce<Record<string, SessionWithId[]>>((acc, session) => {
+            const label = session.groupId
+              ? groupMap.get(session.groupId)?.name ?? session.groupName ?? "مجموعة سابقة"
+              : "حصص فردية (بدون مجموعة)";
+            (acc[label] ??= []).push(session);
+            return acc;
+          }, {}),
+        ).map(([groupTitle, items]) => {
+          const isCollapsed = Boolean(collapsedGroups[`grp:${groupTitle}`]);
+          const completed = items.filter(
+            (s) => getSessionVisualStatus(s, quizSessionIds) === "completed",
+          ).length;
+
+          return (
+            <section key={groupTitle} className="session-group-card">
+              <button
+                type="button"
+                className="session-group-toggle"
+                onClick={() => toggleGroup(`grp:${groupTitle}`)}
+                aria-expanded={!isCollapsed}
+              >
+                <div className="session-group-title-wrap">
+                  <IconLayers size={16} />
+                  <h3 className="session-group-title">{groupTitle}</h3>
+                  <span className="session-group-meta">
+                    {items.length} حصة · {completed} مكتملة
+                  </span>
+                </div>
+                <IconChevronDown size={18} className={isCollapsed ? "chevron-icon" : "chevron-icon rotated"} />
+              </button>
+
+              {!isCollapsed && <div className="session-group-body">{items.map(renderSessionCard)}</div>}
+            </section>
+          );
+        })}
+
       {groupMode === "student" &&
         Object.entries(
           filteredSessions.reduce<Record<string, SessionWithId[]>>((acc, session) => {
@@ -363,7 +461,9 @@ const SessionManager = ({ sessions, students, teacherEmail, onEdit, onCopy, onDe
             ? `${student.displayName}${student.gradeLevel ? ` — ${student.gradeLevel}` : ""}`
             : "طالب محذوف";
           const isCollapsed = Boolean(collapsedGroups[`student:${studentId}`]);
-          const passed = studentSessions.filter((s) => s.quizPassed).length;
+          const completed = studentSessions.filter(
+            (s) => getSessionVisualStatus(s, quizSessionIds) === "completed",
+          ).length;
 
           return (
             <section key={studentId} className="session-group-card">
@@ -376,7 +476,7 @@ const SessionManager = ({ sessions, students, teacherEmail, onEdit, onCopy, onDe
                 <div className="session-group-title-wrap">
                   <h3 className="session-group-title">{groupTitle}</h3>
                   <span className="session-group-meta">
-                    {studentSessions.length} حصة · {passed} مجتازة
+                    {studentSessions.length} حصة · {completed} مكتملة
                   </span>
                 </div>
                 <IconChevronDown size={18} className={isCollapsed ? "chevron-icon" : "chevron-icon rotated"} />

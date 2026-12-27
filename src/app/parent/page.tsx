@@ -5,6 +5,8 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { collection, getDocs, query, where } from "firebase/firestore";
 import { getFirebaseDb } from "@/utils/firebase";
 import { compareSessionsChronological, formatCurriculumBreadcrumb, formatSessionDate } from "@/utils/dates";
+import { computeStudentProgress } from "@/utils/progress";
+import { IconPrinter } from "@/components/Icons";
 import type { SessionDoc, UserDoc } from "@/types";
 
 interface ParentData {
@@ -63,14 +65,11 @@ const ParentPortalContent = () => {
     }
   };
 
-  const totalSessions = data?.sessions.length ?? 0;
-  const watched = data?.sessions.filter((s) => s.watchedAt).length ?? 0;
-  const passed = data?.sessions.filter((s) => s.quizPassed).length ?? 0;
-  const progressPct = totalSessions ? Math.round((passed / totalSessions) * 100) : 0;
+  const stats = computeStudentProgress(data?.sessions ?? []);
 
   const R = 48;
   const C = 2 * Math.PI * R;
-  const dashOffset = C - (C * progressPct) / 100;
+  const dashOffset = C - (C * stats.progressPct) / 100;
 
   return (
     <main className="parent-shell">
@@ -79,12 +78,20 @@ const ParentPortalContent = () => {
           <div>
             <h1 className="parent-heading">بوابة ولي الأمر — متابعة تقدم الطالب</h1>
           </div>
-          <button type="button" className="studio-topbar-btn" onClick={() => router.push("/auth")}>
-            العودة إلى الدخول
-          </button>
+          <div className="form-actions-row no-print">
+            {data && (
+              <button type="button" className="studio-topbar-btn" onClick={() => window.print()}>
+                <IconPrinter size={15} />
+                <span>طباعة التقرير</span>
+              </button>
+            )}
+            <button type="button" className="studio-topbar-btn" onClick={() => router.push("/auth")}>
+              العودة إلى الدخول
+            </button>
+          </div>
         </header>
 
-        <section className="parent-lookup-card">
+        <section className="parent-lookup-card no-print">
           <p className="parent-hint">
             أدخل البريد الإلكتروني لولي الأمر المسجّل لدى المعلّم لعرض تقرير تقدّم الطالب والحصص بالتواريخ.
           </p>
@@ -149,31 +156,33 @@ const ParentPortalContent = () => {
                     strokeDasharray={C}
                     strokeDashoffset={dashOffset}
                     transform="rotate(-90 60 60)"
-                    style={{ transition: "stroke-dashoffset 900ms cubic-bezier(0.22,1,0.36,1)" }}
+                    style={{ transition: "stroke-dashoffset 850ms cubic-bezier(0.22,1,0.36,1)" }}
                   />
                 </svg>
                 <div className="parent-ring-label">
-                  <span className="parent-ring-pct">{progressPct}%</span>
+                  <span className="parent-ring-pct">{stats.progressPct}%</span>
                   <span className="parent-ring-sub">إنجاز</span>
                 </div>
               </div>
 
               <div className="parent-kpi-grid">
                 <div className="parent-kpi-cell">
-                  <strong>{totalSessions}</strong>
+                  <strong>{stats.totalSessions}</strong>
                   <span>إجمالي الحصص</span>
                 </div>
                 <div className="parent-kpi-cell">
-                  <strong>{watched}</strong>
+                  <strong>{stats.watchedCount}</strong>
                   <span>تمت مشاهدتها</span>
                 </div>
                 <div className="parent-kpi-cell parent-kpi-cell--accent">
-                  <strong>{passed}</strong>
-                  <span>اختبارات مجتازة</span>
+                  <strong>{stats.completedCount}</strong>
+                  <span>حصص مكتملة</span>
                 </div>
                 <div className="parent-kpi-cell">
-                  <strong>{totalSessions - passed}</strong>
-                  <span>متبقية</span>
+                  <strong>
+                    {stats.averageQuizScore !== null ? `${stats.averageQuizScore}%` : stats.quizPassedCount}
+                  </strong>
+                  <span>{stats.averageQuizScore !== null ? "متوسط الاختبارات" : "اختبارات مجتازة"}</span>
                 </div>
               </div>
             </div>
@@ -191,7 +200,7 @@ const ParentPortalContent = () => {
                       <th>المسار / الدرس</th>
                       <th>تاريخ الحصة</th>
                       <th>المشاهدة</th>
-                      <th>الاختبار</th>
+                      <th>الاختبار / الدرجة</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -202,7 +211,7 @@ const ParentPortalContent = () => {
                         <td className="parent-td-meta">{formatCurriculumBreadcrumb(session.curriculum)}</td>
                         <td className="parent-td-date">{formatSessionDate(session)}</td>
                         <td>
-                          {session.watchedAt ? (
+                          {session.watchedAt || session.completedAt ? (
                             <span className="parent-badge parent-badge--watched">شوهدت</span>
                           ) : (
                             <span className="parent-badge parent-badge--pending">لم تُشاهد</span>
@@ -210,9 +219,13 @@ const ParentPortalContent = () => {
                         </td>
                         <td>
                           {session.quizPassed ? (
-                            <span className="parent-badge parent-badge--pass">مجتاز</span>
+                            <span className="parent-badge parent-badge--pass">
+                              {typeof session.quizScore === "number" ? `مجتاز (${session.quizScore}%)` : "مجتاز"}
+                            </span>
+                          ) : typeof session.quizScore === "number" ? (
+                            <span className="parent-badge parent-badge--fail">محاولة ({session.quizScore}%)</span>
                           ) : (
-                            <span className="parent-badge parent-badge--fail">لم يُجتز</span>
+                            <span className="parent-badge parent-badge--pending">—</span>
                           )}
                         </td>
                       </tr>

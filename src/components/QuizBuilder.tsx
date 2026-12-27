@@ -12,12 +12,14 @@ import {
   IconCopy,
   IconEdit,
   IconEye,
+  IconLayers,
   IconPlus,
   IconSearch,
   IconTrash,
 } from "@/components/Icons";
 import MathInlineField from "@/components/MathInlineField";
 import QuizPreviewModal from "@/components/QuizPreviewModal";
+import type { GroupWithId } from "@/components/GroupManager";
 import type { QuizDoc, QuizMedia, QuizQuestion, UserDoc } from "@/types";
 
 interface SessionOption {
@@ -26,12 +28,16 @@ interface SessionOption {
   studentId: string;
   sessionDate?: string;
   createdAt: number;
+  batchId?: string;
+  groupId?: string;
 }
 
 interface QuizBuilderProps {
   sessions: SessionOption[];
   students: UserDoc[];
+  groups?: GroupWithId[];
   assignedStudentId?: string;
+  initialGroupId?: string;
   initialEditQuizId?: string;
 }
 
@@ -76,7 +82,14 @@ const isQuestionReady = (item: QuestionDraft): boolean => {
   );
 };
 
-const QuizBuilder = ({ sessions, students, assignedStudentId, initialEditQuizId }: QuizBuilderProps) => {
+const QuizBuilder = ({
+  sessions,
+  students,
+  groups = [],
+  assignedStudentId,
+  initialGroupId,
+  initialEditQuizId,
+}: QuizBuilderProps) => {
   const [questions, setQuestions] = useState<QuestionDraft[]>([createEmptyQuestion()]);
   const [quizType, setQuizType] = useState<"daily" | "comprehensive">("daily");
   const [track, setTrack] = useState<"foundation" | "term">("term");
@@ -106,6 +119,58 @@ const QuizBuilder = ({ sessions, students, assignedStudentId, initialEditQuizId 
     questions: QuizQuestion[];
   } | null>(null);
   const loadedInitialIdRef = useRef<string | null>(null);
+  const loadedGroupIdRef = useRef<string | null>(null);
+
+  const selectGroupMembers = (group: GroupWithId) => {
+    const validIds = group.studentIds.filter((uid) => students.some((s) => s.uid === uid));
+    setSelectedStudentIds((prev) => [...new Set([...prev, ...validIds])]);
+  };
+
+  useEffect(() => {
+    if (!initialGroupId || groups.length === 0) return;
+    if (loadedGroupIdRef.current === initialGroupId) return;
+    const found = groups.find((g) => g.id === initialGroupId);
+    if (found) {
+      loadedGroupIdRef.current = initialGroupId;
+      selectGroupMembers(found);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialGroupId, groups]);
+
+  const sharedLectureOptions = useMemo(() => {
+    const map = new Map<string, { key: string; label: string; batchId?: string; title: string }>();
+    sessions.forEach((s) => {
+      if (!selectedStudentIds.includes(s.studentId)) return;
+      const key = s.batchId ? `batch:${s.batchId}` : `title:${s.videoTitle.trim()}`;
+      if (!map.has(key)) {
+        map.set(key, {
+          key,
+          label: `${s.videoTitle} (${formatSessionDate(s)})`,
+          batchId: s.batchId,
+          title: s.videoTitle.trim(),
+        });
+      }
+    });
+    return [...map.values()];
+  }, [sessions, selectedStudentIds]);
+
+  const handleAutoMatchLecture = (optionKey: string) => {
+    if (!optionKey) return;
+    const picked = sharedLectureOptions.find((o) => o.key === optionKey);
+    if (!picked) return;
+
+    setStudentSessionMap((prev) => {
+      const next = { ...prev };
+      selectedStudentIds.forEach((uid) => {
+        const studentSessions = sessions.filter((s) => s.studentId === uid);
+        const matched =
+          (picked.batchId ? studentSessions.find((s) => s.batchId === picked.batchId) : undefined) ??
+          studentSessions.find((s) => s.videoTitle.trim() === picked.title);
+        if (matched) next[uid] = matched.id;
+      });
+      return next;
+    });
+  };
 
   const activeStudentDriveFolderId =
     selectedStudentIds.length === 1
@@ -705,9 +770,40 @@ const QuizBuilder = ({ sessions, students, assignedStudentId, initialEditQuizId 
         <legend>الطلاب المكلّفون ({selectedStudentIds.length} محدد)</legend>
         <p className="quiz-hint">
           {quizType === "daily"
-            ? "حدّد الطلاب المكلّفين ثم اربط كل طالب بحصته الخاصة (تظهر مع تاريخ كل حصة لمنع أي خلط)."
-            : "حدّد الطلاب المكلّفين بالاختبار الشامل. ربطه بحصة فيديو اختياري، وسيظهر مباشرةً في قسم اختبارات الطالب."}
+            ? "حدّد الطلاب أو اختر مجموعة كاملة، ثم اربط كل طالب بحصته الخاصة (أو استخدم الربط التلقائي للحصة الجماعية)."
+            : "حدّد الطلاب أو اختر مجموعة كاملة للاختبار الشامل. ربطه بحصة فيديو اختياري وسيظهر مباشرةً في قسم اختبارات الطالب."}
         </p>
+
+        {groups.length > 0 && (
+          <div className="form-actions-row">
+            <span className="math-inline-label">تحديد سريع لمجموعة:</span>
+            {groups.map((group) => (
+              <button
+                key={group.id}
+                type="button"
+                className="btn-secondary btn-sm"
+                onClick={() => selectGroupMembers(group)}
+              >
+                <IconLayers size={13} />
+                <span>{group.name} ({group.studentIds.length})</span>
+              </button>
+            ))}
+          </div>
+        )}
+
+        {selectedStudentIds.length > 1 && sharedLectureOptions.length > 0 && (
+          <label className="field">
+            <span>ربط تلقائي لنفس الحصة لجميع الطلاب المحددين</span>
+            <select defaultValue="" onChange={(event) => handleAutoMatchLecture(event.target.value)}>
+              <option value="">اختر حصة جماعية لربط كل طالب بنسخته منها تلقائيًا...</option>
+              {sharedLectureOptions.map((item) => (
+                <option key={item.key} value={item.key}>
+                  {item.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
 
         <div className="student-assignment-grid">
           {students.map((student) => {
