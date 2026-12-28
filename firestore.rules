@@ -2,6 +2,10 @@ rules_version = '2';
 // ===============================================================
 // Assumed Data Model (Summary of New/Updated Collections)
 // ===============================================================
+// Collection: users/{userId}
+//   - role: 'teacher' | 'student' (required)
+//   - parentEmail: string (optional, 5..254 chars, valid email format — enables read-only Parent Portal lookup)
+//
 // Collection: groups/{groupId}
 //   - name: string (required, 1..200 chars)
 //   - studentIds: list (required, max 500 UIDs)
@@ -12,6 +16,7 @@ rules_version = '2';
 //   - updatedAt: number | timestamp (optional)
 //
 // Collection: sessions/{sessionId}
+//   - studentId: string (required, 1..128 chars, Firebase Auth UID)
 //   - Student self-updatable progress fields only:
 //     quizPassed (bool), watchedAt (number 0..9999999999999),
 //     completedAt (number 0..9999999999999),
@@ -77,8 +82,52 @@ service cloud.firestore {
         ));
     }
 
+    // التحقق من صيغة وطول بريد ولي الأمر (يمنع استعلامات النطاق/التفريغ ويلزم بمطابقة بريد كامل).
+    function isValidParentEmail(email) {
+      return email is string &&
+        email.size() >= 5 &&
+        email.size() <= 254 &&
+        email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$');
+    }
+    // استعلام بوابة ولي الأمر على users: قراءة فقط عبر مطابقة تامة لبريد ولي الأمر ودور student وبحد أقصى 10 نتائج.
+    function isParentUsersListQuery() {
+      return resource.data.role == 'student' &&
+        isValidParentEmail(resource.data.parentEmail) &&
+        request.query.limit != null &&
+        request.query.limit is int &&
+        request.query.limit > 0 &&
+        request.query.limit <= 10;
+    }
+    // التحقق من أن مستند الطالب المرجعي فعليًا بدور student ومرتبط بـ parentEmail صالح.
+    function hasParentEmailStudentData(data) {
+      return data.role == 'student' &&
+        'parentEmail' in data &&
+        isValidParentEmail(data.parentEmail);
+    }
+    // يُقيَّم مرّة واحدة فقط للاستعلام كاملًا عند وجود شرط المساواة where('studentId', '==', uid)
+    // (قراءة واحدة مخبّأة بغض النظر عن عدد جلسات الطالب: 10 أو 50 أو 200+).
+    function isParentEligibleStudent(studentId) {
+      return exists(/databases/$(database)/documents/users/$(studentId)) &&
+        hasParentEmailStudentData(get(/databases/$(database)/documents/users/$(studentId)).data);
+    }
+    // استعلام بوابة ولي الأمر على sessions: يُشترط studentId محدّد بالمساواة لطالب لديه parentEmail وحد أقصى 500 جلسة.
+    function isParentSessionsListQuery() {
+      return resource.data.studentId is string &&
+        resource.data.studentId.matches('^[a-zA-Z0-9_-]{1,128}$') &&
+        isParentEligibleStudent(resource.data.studentId) &&
+        request.query.limit != null &&
+        request.query.limit is int &&
+        request.query.limit > 0 &&
+        request.query.limit <= 500;
+    }
+
     match /users/{userId} {
-      allow read: if request.auth != null && (request.auth.uid == userId || isTeacher());
+      // القراءة المباشرة لمستند واحد (get) محصورة بصاحب الحساب أو المعلّم فقط (لا قراءة مباشرة بلا مصادقة).
+      allow get: if request.auth != null && (request.auth.uid == userId || isTeacher());
+      // السرد والاستعلام (list): للمعلّم أو صاحب المستند، أو بوابة ولي الأمر للقراءة فقط عبر مطابقة
+      // بريد ولي الأمر الدقيق (parentEmail) لطلاب فقط وبحد أقصى 10 نتائج.
+      allow list: if (request.auth != null && (isTeacher() || request.auth.uid == userId)) ||
+        isParentUsersListQuery();
       allow create: if request.auth != null && (
         (isTeacher() && request.resource.data.role == 'student') ||
         (request.auth.uid == userId && request.resource.data.role == 'student') ||
@@ -145,7 +194,12 @@ service cloud.firestore {
     }
     match /sessions/{sessionId} {
       allow create, delete: if isTeacher();
-      allow read: if request.auth != null && (request.auth.uid == resource.data.studentId || isTeacher());
+      // القراءة المباشرة لمستند جلسة واحد (get) محصورة بالطالب صاحب الجلسة أو المعلّم فقط.
+      allow get: if request.auth != null && (request.auth.uid == resource.data.studentId || isTeacher());
+      // السرد والاستعلام (list): للطالب صاحب الجلسات أو المعلّم، أو بوابة ولي الأمر للقراءة فقط
+      // عند التصفية بمعرّف طالب محدّد (studentId == uid) يمتلك parentEmail مسجّلًا وبحد أقصى 500 جلسة.
+      allow list: if (request.auth != null && (request.auth.uid == resource.data.studentId || isTeacher())) ||
+        isParentSessionsListQuery();
       // الطالب يُسمح له بتحديث حقول تقدّمه الذاتي في جلسته فقط مع فحص الأنواع والحدود؛ أي حقل آخر يبقى حصرًا للمعلّم.
       allow update: if isTeacher() || (
         request.auth != null &&

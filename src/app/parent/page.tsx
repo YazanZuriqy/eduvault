@@ -2,7 +2,7 @@
 
 import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { collection, getDocs, query, where } from "firebase/firestore";
+import { collection, getDocs, limit, query, where } from "firebase/firestore";
 import { getFirebaseDb } from "@/utils/firebase";
 import { compareSessionsChronological, formatCurriculumBreadcrumb, formatSessionDate } from "@/utils/dates";
 import { computeStudentProgress } from "@/utils/progress";
@@ -20,9 +20,12 @@ const ParentPortalContent = () => {
   const emailParam = searchParams.get("email") ?? "";
 
   const [inputEmail, setInputEmail] = useState(emailParam);
-  const [data, setData] = useState<ParentData | null>(null);
+  const [childrenReports, setChildrenReports] = useState<ParentData[]>([]);
+  const [selectedChildIdx, setSelectedChildIdx] = useState(0);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const data = childrenReports[selectedChildIdx] ?? null;
 
   useEffect(() => {
     if (emailParam) void handleLookup(emailParam);
@@ -30,34 +33,51 @@ const ParentPortalContent = () => {
   }, [emailParam]);
 
   const handleLookup = async (lookupEmail: string) => {
-    const normalized = lookupEmail.trim().toLowerCase();
+    const rawTrimmed = lookupEmail.trim();
+    const normalized = rawTrimmed.toLowerCase();
     if (!normalized) return;
     setIsLoading(true);
     setError(null);
-    setData(null);
+    setChildrenReports([]);
+    setSelectedChildIdx(0);
 
     try {
       const db = getFirebaseDb();
 
-      const studentsSnap = await getDocs(
-        query(collection(db, "users"), where("parentEmail", "==", normalized), where("role", "==", "student")),
-      );
+      const findStudents = (emailVal: string) =>
+        getDocs(
+          query(
+            collection(db, "users"),
+            where("parentEmail", "==", emailVal),
+            where("role", "==", "student"),
+            limit(10),
+          ),
+        );
+
+      let studentsSnap = await findStudents(normalized);
+      if (studentsSnap.empty && rawTrimmed !== normalized) {
+        studentsSnap = await findStudents(rawTrimmed);
+      }
 
       if (studentsSnap.empty) {
-        setError("لم يتم العثور على طالب مرتبط بهذا البريد الإلكتروني.");
+        setError("لم يتم العثور على طالب مرتبط بهذا البريد الإلكتروني. تأكد من تسجيل البريد لدى المعلّم.");
         return;
       }
 
-      const student = studentsSnap.docs[0].data() as UserDoc;
-
-      const sessionsSnap = await getDocs(
-        query(collection(db, "sessions"), where("studentId", "==", student.uid)),
+      const reports: ParentData[] = await Promise.all(
+        studentsSnap.docs.map(async (studentDoc) => {
+          const student = { ...(studentDoc.data() as UserDoc), uid: studentDoc.id };
+          const sessionsSnap = await getDocs(
+            query(collection(db, "sessions"), where("studentId", "==", student.uid), limit(500)),
+          );
+          const sessions = sessionsSnap.docs
+            .map((d) => ({ ...(d.data() as SessionDoc), id: d.id }))
+            .sort((a, b) => compareSessionsChronological(a, b, "asc"));
+          return { student, sessions };
+        }),
       );
-      const sessions = sessionsSnap.docs
-        .map((d) => ({ ...(d.data() as SessionDoc), id: d.id }))
-        .sort((a, b) => compareSessionsChronological(a, b, "asc"));
 
-      setData({ student, sessions });
+      setChildrenReports(reports);
     } catch {
       setError("تعذر جلب بيانات الطالب. تأكد من البريد الإلكتروني أو من صلاحيات الدخول وحاول مجددًا.");
     } finally {
@@ -79,7 +99,24 @@ const ParentPortalContent = () => {
             <h1 className="parent-heading">بوابة ولي الأمر — متابعة تقدم الطالب</h1>
           </div>
           <div className="form-actions-row no-print">
-            {data && (
+            {childrenReports.length > 1 && (
+          <div className="segmented-control no-print" role="tablist" aria-label="اختيار الطالب" style={{ marginBottom: 16 }}>
+            {childrenReports.map((item, idx) => (
+              <button
+                key={item.student.uid}
+                type="button"
+                role="tab"
+                aria-selected={selectedChildIdx === idx}
+                className={selectedChildIdx === idx ? "segmented-btn active" : "segmented-btn"}
+                onClick={() => setSelectedChildIdx(idx)}
+              >
+                {item.student.displayName}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {data && (
               <button type="button" className="studio-topbar-btn" onClick={() => window.print()}>
                 <IconPrinter size={15} />
                 <span>طباعة التقرير</span>
@@ -121,6 +158,23 @@ const ParentPortalContent = () => {
             </p>
           )}
         </section>
+
+        {childrenReports.length > 1 && (
+          <div className="segmented-control no-print" role="tablist" aria-label="اختيار الطالب" style={{ marginBottom: 16 }}>
+            {childrenReports.map((item, idx) => (
+              <button
+                key={item.student.uid}
+                type="button"
+                role="tab"
+                aria-selected={selectedChildIdx === idx}
+                className={selectedChildIdx === idx ? "segmented-btn active" : "segmented-btn"}
+                onClick={() => setSelectedChildIdx(idx)}
+              >
+                {item.student.displayName}
+              </button>
+            ))}
+          </div>
+        )}
 
         {data && (
           <section className="parent-report">

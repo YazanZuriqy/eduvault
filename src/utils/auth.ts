@@ -57,6 +57,7 @@ export const registerUser = async ({
     if (invite.email !== normalizedEmail) throw new Error("البريد الإلكتروني لا يطابق كود الدعوة المدخل.");
   }
 
+  const normalizedParentEmail = parentEmail?.trim().toLowerCase() || undefined;
   const credential = await createUserWithEmailAndPassword(getFirebaseAuth(), email, password);
   const userDoc: UserDoc = {
     uid: credential.user.uid,
@@ -65,7 +66,7 @@ export const registerUser = async ({
     displayName,
     createdAt: Date.now(),
     ...(phone ? { phone } : {}),
-    ...(parentEmail ? { parentEmail } : {}),
+    ...(normalizedParentEmail ? { parentEmail: normalizedParentEmail } : {}),
     ...(role === "teacher" && normalizedInviteCode ? { teacherInviteCode: normalizedInviteCode } : {}),
     ...(invite?.stripeSubscriptionId ? { stripeSubscriptionId: invite.stripeSubscriptionId } : {}),
     ...(invite?.stripeCustomerId ? { stripeCustomerId: invite.stripeCustomerId } : {}),
@@ -264,6 +265,7 @@ export const createStudentInvite = async (input: CreateStudentInviteInput): Prom
     code = generateStudentCode();
   }
 
+  const normalizedParentEmail = input.parentEmail?.trim().toLowerCase() || undefined;
   const invite: StudentInviteDoc = {
     code,
     email: input.email.trim().toLowerCase(),
@@ -271,7 +273,7 @@ export const createStudentInvite = async (input: CreateStudentInviteInput): Prom
     phone: input.phone,
     createdAt: Date.now(),
     used: false,
-    ...(input.parentEmail ? { parentEmail: input.parentEmail } : {}),
+    ...(normalizedParentEmail ? { parentEmail: normalizedParentEmail } : {}),
     ...(input.gradeLevel ? { gradeLevel: input.gradeLevel } : {}),
     ...(input.driveFolderId ? { driveFolderId: input.driveFolderId } : {}),
   };
@@ -286,6 +288,8 @@ export const createStudentInvite = async (input: CreateStudentInviteInput): Prom
 export const createStudentAccountDirect = async (input: CreateStudentInviteInput): Promise<UserDoc> => {
   const secondaryAuth = getSecondaryAuth();
   const normalizedEmail = input.email.trim().toLowerCase();
+
+  const normalizedParentEmail = input.parentEmail?.trim().toLowerCase() || undefined;
 
   try {
     const credential = await createUserWithEmailAndPassword(secondaryAuth, normalizedEmail, generateDiscardedPassword());
@@ -302,7 +306,7 @@ export const createStudentAccountDirect = async (input: CreateStudentInviteInput
       secondaryDeviceId: null,
       studentPremiumActive: true,
       studentPremiumExpiresAt: Date.now() + 365 * 24 * 60 * 60 * 1000,
-      ...(input.parentEmail ? { parentEmail: input.parentEmail } : {}),
+      ...(normalizedParentEmail ? { parentEmail: normalizedParentEmail } : {}),
       ...(input.gradeLevel ? { gradeLevel: input.gradeLevel } : {}),
       ...(input.driveFolderId ? { driveFolderId: input.driveFolderId } : {}),
     };
@@ -339,7 +343,7 @@ export const registerStudentWithInvite = async (input: RegisterStudentInput): Pr
   if (invite.email !== normalizedEmail) throw new Error("البريد الإلكتروني لا يطابق الرمز المدخل.");
 
   const credential = await createUserWithEmailAndPassword(getFirebaseAuth(), invite.email, input.password);
-  const parentEmail = input.parentEmail?.trim() || invite.parentEmail;
+  const parentEmail = (input.parentEmail?.trim() || invite.parentEmail?.trim() || "").toLowerCase() || undefined;
   const userDoc: UserDoc = {
     uid: credential.user.uid,
     email: invite.email,
