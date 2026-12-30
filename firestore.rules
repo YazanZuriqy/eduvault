@@ -21,6 +21,15 @@ rules_version = '2';
 //     quizPassed (bool), watchedAt (number 0..9999999999999),
 //     completedAt (number 0..9999999999999),
 //     quizScore (number 0..100), quizCompletedAt (number 0..9999999999999)
+//
+// Collection: curriculumTemplates/{templateId}
+//   - name: string (required, 1..200 chars)
+//   - order: number (optional)
+//   - foundationUnits: list (required, max 50 items)
+//   - term1Units: list (required, max 50 items)
+//   - term2Units: list (required, max 50 items)
+//   - createdAt: number | timestamp (optional, immutable on update if set)
+//   - updatedAt: number | timestamp (optional)
 // ===============================================================
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -45,6 +54,20 @@ service cloud.firestore {
         (!('gradeLevel' in data) || (data.gradeLevel is string && data.gradeLevel.size() <= 120)) &&
         (!('schedule' in data) || (data.schedule is string && data.schedule.size() <= 200)) &&
         (!('description' in data) || (data.description is string && data.description.size() <= 1000)) &&
+        (!('createdAt' in data) || data.createdAt is number || data.createdAt is timestamp) &&
+        (!('updatedAt' in data) || data.updatedAt is number || data.updatedAt is timestamp);
+    }
+    // التحقق من بنية قالب المنهج الدراسي للمرحلة/المادة (يُستدعى في الإنشاء والتعديل معًا).
+    function isValidCurriculumTemplate(data) {
+      return data.keys().hasOnly([
+          'name', 'order', 'foundationUnits', 'term1Units', 'term2Units', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasAll(['name', 'foundationUnits', 'term1Units', 'term2Units']) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 200 &&
+        (!('order' in data) || data.order is number) &&
+        data.foundationUnits is list && data.foundationUnits.size() <= 50 &&
+        data.term1Units is list && data.term1Units.size() <= 50 &&
+        data.term2Units is list && data.term2Units.size() <= 50 &&
         (!('createdAt' in data) || data.createdAt is number || data.createdAt is timestamp) &&
         (!('updatedAt' in data) || data.updatedAt is number || data.updatedAt is timestamp);
     }
@@ -221,6 +244,15 @@ service cloud.firestore {
     match /notes/{noteId} {
       allow create: if request.auth != null && request.auth.uid == request.resource.data.studentId;
       allow read, update, delete: if request.auth != null && request.auth.uid == resource.data.studentId;
+    }
+    match /curriculumTemplates/{templateId} {
+      // القراءة متاحة لكل مستخدم مصادق عليه (المعلّمون والطلاب المسجّلون لعرض شجرة المنهج الموحّدة).
+      allow read: if request.auth != null;
+      allow create: if isTeacher() && isValidCurriculumTemplate(request.resource.data);
+      allow update: if isTeacher() &&
+        isValidCurriculumTemplate(request.resource.data) &&
+        (!('createdAt' in resource.data) || ('createdAt' in request.resource.data && request.resource.data.createdAt == resource.data.createdAt));
+      allow delete: if isTeacher();
     }
   }
 }

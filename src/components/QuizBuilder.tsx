@@ -1,10 +1,22 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { addDoc, collection, deleteDoc, deleteField, doc, onSnapshot, updateDoc } from "firebase/firestore";
+import { addDoc, collection, deleteDoc, deleteField, doc, onSnapshot, updateDoc, writeBatch } from "firebase/firestore";
 import { getFirebaseDb } from "@/utils/firebase";
 import { formatArabicDate, formatSessionDate } from "@/utils/dates";
 import { normalizeDriveImageUrl } from "@/utils/media";
+import {
+  FOUNDATION_LABEL,
+  SAMPLE_QUIZ_PACK_JSON,
+  TERM_1_LABEL,
+  TERM_2_LABEL,
+  findTemplateForGrade,
+  getUnitsForSelection,
+  parseQuizImportJson,
+  serializeQuizForExport,
+  type CurriculumTemplateWithId,
+  type NormalizedImportedQuiz,
+} from "@/utils/curriculum";
 import {
   IconAlert,
   IconCalendar,
@@ -38,6 +50,7 @@ interface QuizBuilderProps {
   sessions: SessionOption[];
   students: UserDoc[];
   groups?: GroupWithId[];
+  curriculumTemplates?: CurriculumTemplateWithId[];
   assignedStudentId?: string;
   initialGroupId?: string;
   initialEditQuizId?: string;
@@ -88,12 +101,15 @@ const QuizBuilder = ({
   sessions,
   students,
   groups = [],
+  curriculumTemplates = [],
   assignedStudentId,
   initialGroupId,
   initialEditQuizId,
 }: QuizBuilderProps) => {
   const [questions, setQuestions] = useState<QuestionDraft[]>([createEmptyQuestion()]);
   const [quizType, setQuizType] = useState<"daily" | "comprehensive">("daily");
+  const [gradeLevel, setGradeLevel] = useState(curriculumTemplates[0]?.name ?? "");
+  const [useManualCurriculum, setUseManualCurriculum] = useState(false);
   const [track, setTrack] = useState<"foundation" | "term">("term");
   const [term, setTerm] = useState("الفصل الأول");
   const [unit, setUnit] = useState("");
@@ -116,6 +132,11 @@ const QuizBuilder = ({
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
   const [isTopStudioOpen, setIsTopStudioOpen] = useState(false);
   const [studioTargetIdx, setStudioTargetIdx] = useState(0);
+  const [isJsonDrawerOpen, setIsJsonDrawerOpen] = useState(false);
+  const [importJsonText, setImportJsonText] = useState("");
+  const [importParsedQuizzes, setImportParsedQuizzes] = useState<NormalizedImportedQuiz[]>([]);
+  const [importErrors, setImportErrors] = useState<string[]>([]);
+  const [isImportingJson, setIsImportingJson] = useState(false);
   const [previewOverride, setPreviewOverride] = useState<{
     title: string;
     description?: string;
@@ -197,11 +218,126 @@ const QuizBuilder = ({
     }
   }, [assignedStudentId]);
 
+  const activeQuizTemplate = useMemo(
+    () => findTemplateForGrade(curriculumTemplates, gradeLevel) ?? curriculumTemplates[0] ?? null,
+    [curriculumTemplates, gradeLevel],
+  );
+  const availableQuizUnits = useMemo(
+    () => getUnitsForSelection(activeQuizTemplate, track, term),
+    [activeQuizTemplate, track, term],
+  );
+  const availableQuizLessons = useMemo(() => {
+    const found = availableQuizUnits.find((u) => u.title === unit);
+    return found ? found.lessons : [];
+  }, [availableQuizUnits, unit]);
+
+  const handleParseImportText = (raw: string) => {
+    setImportJsonText(raw);
+    if (!raw.trim()) {
+      setImportParsedQuizzes([]);
+      setImportErrors([]);
+      return;
+    }
+    const res = parseQuizImportJson(raw);
+    setImportParsedQuizzes(res.quizzes);
+    setImportErrors(res.errors);
+  };
+
+  const handleJsonFileUpload = async (file: File | null) => {
+    if (!file) return;
+    const text = await file.text();
+    handleParseImportText(text);
+  };
+
+  const handleImportDraftsToFirestore = async () => {
+    if (importParsedQuizzes.length === 0) return;
+    setIsImportingJson(true);
+    setErrorFeedback(null);
+    setFeedback(null);
+    try {
+      const db = getFirebaseDb();
+      const batch = writeBatch(db);
+      const colRef = collection(db, "quizzes");
+      const now = Date.now();
+
+      importParsedQuizzes.forEach((item, idx) => {
+        const ref = doc(colRef);
+        batch.set(ref, {
+          studentIds: [],
+          sessionIds: [],
+          studentSessionMap: {},
+          draftStudentIds: [],
+          title: item.title,
+          ...(item.description ? { description: item.description } : {}),
+          ...(item.gradeLevel ? { gradeLevel: item.gradeLevel } : {}),
+          type: item.type,
+          status: "draft",
+          ...(item.curriculum ? { curriculum: item.curriculum } : {}),
+          createdAt: now + idx,
+          updatedAt: now + idx,
+          passThreshold: item.passThreshold,
+          shuffleOptions: item.shuffleOptions,
+          shuffleQuestions: item.shuffleQuestions,
+          questions: item.questions,
+        });
+      });
+
+      await batch.commit();
+      const count = importParsedQuizzes.length;
+      setImportJsonText("");
+      setImportParsedQuizzes([]);
+      setImportErrors([]);
+      setLibraryTab("draft");
+      setIsJsonDrawerOpen(false);
+      setFeedback(
+        `تم استيراد ${count} اختبار بنجاح إلى قسم «المسودات» بأمان تام (لا يراها أي طالب حتى تراجعها وتنشرها).`,
+      );
+    } catch {
+      setErrorFeedback("تعذر استيراد ملف الاختبارات. تحقق من الاتصال وحاول مجددًا.");
+    } finally {
+      setIsImportingJson(false);
+    }
+  };
+
+  const downloadJsonFile = (filename: string, data: unknown) => {
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleExportCurrentQuizJson = () => {
+    const exported = serializeQuizForExport({
+      title: title.trim() || "اختبار EduVault",
+      description: description.trim(),
+      gradeLevel: gradeLevel || activeQuizTemplate?.name,
+      type: quizType,
+      curriculum: {
+        track,
+        ...(track === "term" ? { term: term.trim() || TERM_1_LABEL } : {}),
+        ...(unit.trim() ? { unit: unit.trim() } : {}),
+        ...(lesson.trim() ? { lesson: lesson.trim() } : {}),
+      },
+      passThreshold,
+      shuffleOptions,
+      shuffleQuestions,
+      questions: questions.map(({ key: _k, ...rest }) => rest),
+    });
+    const safeName = (title.trim() || "eduvault-quiz").replace(/[\\/:*?"<>|]/g, "-");
+    downloadJsonFile(`${safeName}.json`, exported);
+  };
+
   const loadQuizIntoEditor = (quiz: QuizWithId, asDuplicate = false) => {
     setEditingQuizId(asDuplicate ? null : quiz.id);
     setEditingCreatedAt(asDuplicate ? null : quiz.createdAt ?? null);
     setTitle(asDuplicate ? `${quiz.title || "اختبار"} (نسخة)` : quiz.title ?? "");
     setDescription(quiz.description ?? "");
+    setGradeLevel(quiz.gradeLevel ?? curriculumTemplates[0]?.name ?? "");
     setQuizType(quiz.type ?? "daily");
     setTrack(quiz.curriculum?.track ?? "term");
     setTerm(quiz.curriculum?.term ?? "الفصل الأول");
@@ -452,6 +588,7 @@ const QuizBuilder = ({
         ...(status === "draft" ? { draftStudentIds: selectedStudentIds } : { draftStudentIds: [] }),
         ...(title.trim() ? { title: title.trim() } : {}),
         ...(description.trim() ? { description: description.trim() } : {}),
+        ...(gradeLevel.trim() ? { gradeLevel: gradeLevel.trim() } : {}),
         type: quizType,
         status,
         curriculum: {
@@ -473,6 +610,7 @@ const QuizBuilder = ({
           ...quizPayload,
           title: title.trim() ? title.trim() : deleteField(),
           description: description.trim() ? description.trim() : deleteField(),
+          gradeLevel: gradeLevel.trim() ? gradeLevel.trim() : deleteField(),
         });
       } else {
         const reference = await addDoc(collection(getFirebaseDb(), "quizzes"), quizPayload);
@@ -648,6 +786,128 @@ const QuizBuilder = ({
         </div>
       )}
 
+      <div className="quiz-json-bar">
+        <div className="quiz-json-bar-info">
+          <strong>بنك الاختبارات المحلي (JSON)</strong>
+          <span>استورد اختبارات جاهزة لدروس أو وحدات كاملة كمسودات آمنة، أو صدّر أي اختبار لحفظه على جهازك.</span>
+        </div>
+        <div className="form-actions-row">
+          <button
+            type="button"
+            className={isJsonDrawerOpen ? "primary-button btn-sm" : "btn-secondary btn-sm"}
+            onClick={() => setIsJsonDrawerOpen((prev) => !prev)}
+          >
+            <IconPlus size={14} />
+            <span>{isJsonDrawerOpen ? "إغلاق نافذة الاستيراد" : "استيراد اختبارات من JSON"}</span>
+          </button>
+          <button type="button" className="btn-secondary btn-sm" onClick={handleExportCurrentQuizJson}>
+            <span>تصدير الاختبار الحالي JSON</span>
+          </button>
+          <button
+            type="button"
+            className="btn-secondary btn-sm"
+            onClick={() => downloadJsonFile("eduvault-quiz-template.json", SAMPLE_QUIZ_PACK_JSON)}
+          >
+            <span>تحميل قالب JSON نموذجي</span>
+          </button>
+        </div>
+      </div>
+
+      {isJsonDrawerOpen && (
+        <section className="quiz-json-drawer" aria-label="استيراد اختبارات محلية">
+          <div className="form-grid-2">
+            <label className="field">
+              <span>اختر ملف JSON من جهازك (اختبار واحد أو حزمة وحدة كاملة)</span>
+              <input
+                type="file"
+                accept=".json,application/json"
+                onChange={(e) => void handleJsonFileUpload(e.target.files?.[0] ?? null)}
+              />
+            </label>
+            <div className="quiz-hint" style={{ alignSelf: "end", paddingBottom: 6 }}>
+              كل اختبار مستورد يُحفَظ تلقائياً كـ <strong>مسودة (Draft)</strong> غير مرئية للطلبة حتى تراجعه وتنشره
+              بنفسك.
+            </div>
+          </div>
+
+          <label className="field" style={{ marginTop: 10 }}>
+            <span>أو الصق محتوى JSON مباشرة هنا</span>
+            <textarea
+              rows={5}
+              dir="ltr"
+              value={importJsonText}
+              onChange={(e) => handleParseImportText(e.target.value)}
+              placeholder='{"quizzes": [{"title": "اختبار الدرس 1...", "questions": [...]}]}'
+              style={{
+                fontFamily: "ui-monospace, Consolas, monospace",
+                fontSize: "0.84rem",
+                padding: "10px 12px",
+                borderRadius: "8px",
+                border: "1px solid var(--border-strong)",
+                background: "var(--surface)",
+              }}
+            />
+          </label>
+
+          {importErrors.length > 0 && (
+            <div className="auth-error" style={{ marginTop: 10 }}>
+              {importErrors.map((err, i) => (
+                <div key={i}>{err}</div>
+              ))}
+            </div>
+          )}
+
+          {importParsedQuizzes.length > 0 && (
+            <div className="quiz-import-preview">
+              <strong>جاهز للاستيراد إلى المسودات ({importParsedQuizzes.length} اختبار):</strong>
+              <ul>
+                {importParsedQuizzes.map((q, idx) => (
+                  <li key={idx}>
+                    <span>
+                      <strong>{q.title}</strong> ({q.questions.length} سؤال ·{" "}
+                      {q.type === "comprehensive" ? "شامل" : "يومي"})
+                      {q.curriculum?.unit ? ` — ${q.curriculum.unit}` : ""}
+                      {q.curriculum?.lesson ? ` / ${q.curriculum.lesson}` : ""}
+                    </span>
+                    <button
+                      type="button"
+                      className="btn-secondary btn-sm"
+                      onClick={() => {
+                        setPreviewOverride({
+                          title: q.title,
+                          description: q.description,
+                          passThreshold: q.passThreshold,
+                          questions: q.questions,
+                        });
+                        setIsPreviewOpen(true);
+                      }}
+                    >
+                      <IconEye size={13} />
+                      <span>معاينة</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <div className="form-actions-row" style={{ marginTop: 10 }}>
+                <button
+                  type="button"
+                  className="primary-button"
+                  disabled={isImportingJson}
+                  onClick={() => void handleImportDraftsToFirestore()}
+                >
+                  <IconCheckCircle size={15} />
+                  <span>
+                    {isImportingJson
+                      ? "جارٍ الاستيراد..."
+                      : `استيراد (${importParsedQuizzes.length}) اختبار كمسودات آمنة`}
+                  </span>
+                </button>
+              </div>
+            </div>
+          )}
+        </section>
+      )}
+
       <div className="quiz-type-tabs" aria-label="نوع الاختبار">
         <div className="segmented-control" role="tablist">
           <button
@@ -702,42 +962,134 @@ const QuizBuilder = ({
         </label>
       </div>
 
-      <div className="curriculum-grid">
-        <label className="field">
-          <span>المسار</span>
-          <select value={track} onChange={(event) => setTrack(event.target.value as "foundation" | "term")}>
-            <option value="foundation">التأسيس</option>
-            <option value="term">الفصول الدراسية</option>
-          </select>
-        </label>
-        {track === "term" && (
-          <label className="field">
-            <span>الفصل</span>
-            <input value={term} onChange={(event) => setTerm(event.target.value)} />
+      <div className="curriculum-picker-box">
+        <div className="card-header-row" style={{ marginBottom: 8 }}>
+          <strong>ربط الاختبار بشجرة المنهاج</strong>
+          <label className="checkbox-field">
+            <input
+              type="checkbox"
+              checked={useManualCurriculum}
+              onChange={(e) => setUseManualCurriculum(e.target.checked)}
+            />
+            <span>إدخال يدوي مخصص</span>
           </label>
+        </div>
+
+        {!useManualCurriculum && curriculumTemplates.length > 0 ? (
+          <div className="curriculum-grid">
+            <label className="field">
+              <span>المرحلة / المادة</span>
+              <select
+                value={gradeLevel}
+                onChange={(e) => {
+                  setGradeLevel(e.target.value);
+                  setUnit("");
+                  setLesson("");
+                }}
+              >
+                <option value="">اختر المرحلة...</option>
+                {gradeLevel && !curriculumTemplates.some((t) => t.name === gradeLevel) && (
+                  <option value={gradeLevel}>{gradeLevel}</option>
+                )}
+                {curriculumTemplates.map((tpl) => (
+                  <option key={tpl.id} value={tpl.name}>
+                    {tpl.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="field">
+              <span>المسار / الفصل</span>
+              <select
+                value={track === "foundation" ? "foundation" : term}
+                onChange={(e) => {
+                  if (e.target.value === "foundation") {
+                    setTrack("foundation");
+                  } else {
+                    setTrack("term");
+                    setTerm(e.target.value);
+                  }
+                  setUnit("");
+                  setLesson("");
+                }}
+              >
+                <option value="foundation">{FOUNDATION_LABEL}</option>
+                <option value={TERM_1_LABEL}>{TERM_1_LABEL}</option>
+                <option value={TERM_2_LABEL}>{TERM_2_LABEL}</option>
+              </select>
+            </label>
+            <label className="field">
+              <span>الوحدة</span>
+              <select
+                value={unit}
+                onChange={(e) => {
+                  setUnit(e.target.value);
+                  setLesson("");
+                }}
+              >
+                <option value="">اختر الوحدة...</option>
+                {unit && !availableQuizUnits.some((u) => u.title === unit) && (
+                  <option value={unit}>{unit}</option>
+                )}
+                {availableQuizUnits.map((u) => (
+                  <option key={u.id} value={u.title}>
+                    {u.title}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="field">
+              <span>الدرس {quizType === "comprehensive" ? "(اختياري للشامل)" : ""}</span>
+              <select value={lesson} disabled={!unit} onChange={(e) => setLesson(e.target.value)}>
+                <option value="">{quizType === "comprehensive" ? "كل دروس الوحدة" : "اختر الدرس..."}</option>
+                {lesson && !availableQuizLessons.includes(lesson) && <option value={lesson}>{lesson}</option>}
+                {availableQuizLessons.map((l) => (
+                  <option key={l} value={l}>
+                    {l}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        ) : (
+          <div className="curriculum-grid">
+            <label className="field">
+              <span>المسار</span>
+              <select value={track} onChange={(event) => setTrack(event.target.value as "foundation" | "term")}>
+                <option value="foundation">{FOUNDATION_LABEL}</option>
+                <option value="term">الفصول الدراسية</option>
+              </select>
+            </label>
+            {track === "term" && (
+              <label className="field">
+                <span>الفصل</span>
+                <input value={term} onChange={(event) => setTerm(event.target.value)} />
+              </label>
+            )}
+            <label className="field">
+              <span>الوحدة</span>
+              <input
+                value={unit}
+                onChange={(event) => setUnit(event.target.value)}
+                placeholder="الوحدة الأولى"
+                dir="rtl"
+                lang="ar"
+                className="arabic-text-field"
+              />
+            </label>
+            <label className="field">
+              <span>الدرس</span>
+              <input
+                value={lesson}
+                onChange={(event) => setLesson(event.target.value)}
+                placeholder="اسم الدرس"
+                dir="rtl"
+                lang="ar"
+                className="arabic-text-field"
+              />
+            </label>
+          </div>
         )}
-        <label className="field">
-          <span>الوحدة</span>
-          <input
-            value={unit}
-            onChange={(event) => setUnit(event.target.value)}
-            placeholder="الوحدة الأولى"
-            dir="rtl"
-            lang="ar"
-            className="arabic-text-field"
-          />
-        </label>
-        <label className="field">
-          <span>الدرس</span>
-          <input
-            value={lesson}
-            onChange={(event) => setLesson(event.target.value)}
-            placeholder="اسم الدرس"
-            dir="rtl"
-            lang="ar"
-            className="arabic-text-field"
-          />
-        </label>
       </div>
 
       <div className="quiz-settings-grid">

@@ -16,6 +16,7 @@ import {
   IconUsers,
   IconVideo,
 } from "@/components/Icons";
+import type { CurriculumTemplateWithId } from "@/utils/curriculum";
 import type { GroupDoc, QuizDoc, SessionDoc, UserDoc } from "@/types";
 
 export type GroupWithId = GroupDoc & { id: string };
@@ -26,6 +27,7 @@ interface GroupManagerProps {
   students: UserDoc[];
   sessions: SessionWithId[];
   quizzes: QuizDoc[];
+  curriculumTemplates?: CurriculumTemplateWithId[];
   onLinkSessionToGroup: (group: GroupWithId) => void;
   onCreateQuizForGroup: (group: GroupWithId) => void;
 }
@@ -35,6 +37,7 @@ const GroupManager = ({
   students,
   sessions,
   quizzes,
+  curriculumTemplates = [],
   onLinkSessionToGroup,
   onCreateQuizForGroup,
 }: GroupManagerProps) => {
@@ -281,13 +284,27 @@ const GroupManager = ({
             </label>
 
             <label className="field">
-              <span>المرحلة الدراسية (اختياري)</span>
-              <input
-                type="text"
-                value={gradeLevel}
-                onChange={(event) => setGradeLevel(event.target.value)}
-                placeholder="مثال: الأول ثانوي علمي"
-              />
+              <span>المرحلة الدراسية (من قالب المناهج)</span>
+              {curriculumTemplates.length > 0 ? (
+                <select value={gradeLevel} onChange={(event) => setGradeLevel(event.target.value)}>
+                  <option value="">اختر المرحلة الدراسية...</option>
+                  {gradeLevel && !curriculumTemplates.some((t) => t.name === gradeLevel) && (
+                    <option value={gradeLevel}>{gradeLevel} (تسمية سابقة)</option>
+                  )}
+                  {curriculumTemplates.map((tpl) => (
+                    <option key={tpl.id} value={tpl.name}>
+                      {tpl.name}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  type="text"
+                  value={gradeLevel}
+                  onChange={(event) => setGradeLevel(event.target.value)}
+                  placeholder="مثال: الأول الثانوي الأكاديمي"
+                />
+              )}
             </label>
 
             <label className="field">

@@ -17,6 +17,15 @@ import {
 } from "@/utils/dates";
 import { buildQuizSessionSet, computeStudentProgress, getSessionVisualStatus } from "@/utils/progress";
 import {
+  FOUNDATION_LABEL,
+  UNCLASSIFIED_LABEL,
+  findTemplateForGrade,
+  getTermSortRank,
+  getUnitSortRank,
+  resolveActiveTemplates,
+  type CurriculumTemplateWithId,
+} from "@/utils/curriculum";
+import {
   IconAward,
   IconBook,
   IconCalendar,
@@ -34,7 +43,7 @@ import {
 import SessionDetailPanel from "@/components/SessionDetailPanel";
 import DriveFolderExplorer from "@/components/DriveFolderExplorer";
 import QuizModal from "@/components/QuizModal";
-import type { GroupDoc, QuizDoc, SessionDoc } from "@/types";
+import type { CurriculumTemplateDoc, GroupDoc, QuizDoc, SessionDoc } from "@/types";
 
 type SessionWithId = SessionDoc & { id: string };
 type QuizWithId = QuizDoc & { id: string };
@@ -57,14 +66,22 @@ interface TermGroup {
 const CIRCLE_R = 52;
 const CIRCLE_C = 2 * Math.PI * CIRCLE_R;
 
-const buildCurriculumTree = (sessions: SessionWithId[], quizSessionIds: Set<string>): TermGroup[] => {
+const buildCurriculumTree = (
+  sessions: SessionWithId[],
+  quizSessionIds: Set<string>,
+  template: CurriculumTemplateWithId | null,
+): TermGroup[] => {
   const termOrder: string[] = [];
   const terms: Record<string, { unitOrder: string[]; units: Record<string, SessionWithId[]> }> = {};
 
   sessions.forEach((session) => {
     const curriculum = session.curriculum;
-    const termLabel =
-      curriculum?.track === "foundation" ? "التأسيس" : curriculum?.term?.trim() || "الحصص العامة";
+    const hasClassification = Boolean(curriculum?.unit?.trim() || curriculum?.lesson?.trim());
+    const termLabel = !hasClassification
+      ? UNCLASSIFIED_LABEL
+      : curriculum?.track === "foundation"
+        ? FOUNDATION_LABEL
+        : curriculum?.term?.trim() || UNCLASSIFIED_LABEL;
     const unitLabel = curriculum?.unit?.trim() || "دروس عامة";
 
     if (!terms[termLabel]) {
@@ -80,12 +97,20 @@ const buildCurriculumTree = (sessions: SessionWithId[], quizSessionIds: Set<stri
     terms[termLabel].units[unitLabel].push(session);
   });
 
+  termOrder.sort((a, b) => getTermSortRank(a) - getTermSortRank(b));
+
   return termOrder.map((termLabel) => {
-    const units = terms[termLabel].unitOrder.map((unitLabel) => ({
+    const sortedUnitLabels = [...terms[termLabel].unitOrder].sort(
+      (a, b) => getUnitSortRank(template, termLabel, a) - getUnitSortRank(template, termLabel, b),
+    );
+    const units = sortedUnitLabels.map((unitLabel) => ({
       label: unitLabel,
-      sessions: [...terms[termLabel].units[unitLabel]].sort((a, b) =>
-        compareSessionsChronological(a, b, "asc"),
-      ),
+      sessions: [...terms[termLabel].units[unitLabel]].sort((a, b) => {
+        const orderA = a.sessionOrder ?? Number.MAX_SAFE_INTEGER;
+        const orderB = b.sessionOrder ?? Number.MAX_SAFE_INTEGER;
+        if (orderA !== orderB) return orderA - orderB;
+        return compareSessionsChronological(a, b, "asc");
+      }),
     }));
     const allInTerm = units.flatMap((u) => u.sessions);
     return {
@@ -103,6 +128,7 @@ const StudentDashboardPage = () => {
   const [sessions, setSessions] = useState<SessionWithId[]>([]);
   const [quizzes, setQuizzes] = useState<QuizWithId[]>([]);
   const [myGroups, setMyGroups] = useState<GroupWithId[]>([]);
+  const [savedTemplates, setSavedTemplates] = useState<CurriculumTemplateWithId[]>([]);
   const [expandedSessionId, setExpandedSessionId] = useState<string | null>(null);
   const [activeQuizModal, setActiveQuizModal] = useState<{ quizId: string; sessionId?: string } | null>(null);
   const [viewMode, setViewMode] = useState<ViewMode>("curriculum");
@@ -170,10 +196,26 @@ const StudentDashboardPage = () => {
       },
     );
 
+    const unsubscribeTemplates = onSnapshot(
+      collection(db, "curriculumTemplates"),
+      (snapshot) => {
+        setSavedTemplates(
+          snapshot.docs.map((entry) => ({
+            ...(entry.data() as CurriculumTemplateDoc),
+            id: entry.id,
+          })),
+        );
+      },
+      () => {
+        setSavedTemplates([]);
+      },
+    );
+
     return () => {
       unsubscribeSessions();
       unsubscribeQuizzes();
       unsubscribeGroups();
+      unsubscribeTemplates();
     };
   }, [userDoc]);
 
@@ -222,9 +264,14 @@ const StudentDashboardPage = () => {
     });
   }, [sessions, statusFilter, searchTerm, quizSessionIds]);
 
+  const studentTemplate = useMemo(
+    () => findTemplateForGrade(resolveActiveTemplates(savedTemplates), userDoc?.gradeLevel),
+    [savedTemplates, userDoc?.gradeLevel],
+  );
+
   const curriculumTree = useMemo(
-    () => buildCurriculumTree(filteredSessions, quizSessionIds),
-    [filteredSessions, quizSessionIds],
+    () => buildCurriculumTree(filteredSessions, quizSessionIds, studentTemplate),
+    [filteredSessions, quizSessionIds, studentTemplate],
   );
 
   const timelineGroups = useMemo(() => {

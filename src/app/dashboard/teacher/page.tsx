@@ -36,14 +36,26 @@ import {
   IconVideo,
 } from "@/components/Icons";
 import GroupManager, { type GroupWithId } from "@/components/GroupManager";
+import CurriculumManager from "@/components/CurriculumManager";
 import QuizBuilder from "@/components/QuizBuilder";
 import StudentManager from "@/components/StudentManager";
 import SessionManager from "@/components/SessionManager";
 import TeacherInviteManager from "@/components/TeacherInviteManager";
-import type { GroupDoc, QuizDoc, SessionDoc, UserDoc } from "@/types";
+import {
+  FOUNDATION_LABEL,
+  TERM_1_LABEL,
+  TERM_2_LABEL,
+  computeNextLessonSessionMeta,
+  findTemplateForGrade,
+  getUnitsForSelection,
+  isSessionClassified,
+  resolveActiveTemplates,
+  type CurriculumTemplateWithId,
+} from "@/utils/curriculum";
+import type { CurriculumTemplateDoc, GroupDoc, QuizDoc, SessionDoc, UserDoc } from "@/types";
 
 type SessionWithId = SessionDoc & { id: string };
-type Workspace = "overview" | "groups" | "sessions" | "students" | "quiz" | "teachers";
+type Workspace = "overview" | "curriculum" | "groups" | "sessions" | "students" | "quiz" | "teachers";
 type LinkTargetMode = "group" | "single" | "multi";
 
 const TeacherDashboardPage = () => {
@@ -55,11 +67,15 @@ const TeacherDashboardPage = () => {
   const [sessions, setSessions] = useState<SessionWithId[]>([]);
   const [groups, setGroups] = useState<GroupWithId[]>([]);
   const [quizzes, setQuizzes] = useState<QuizDoc[]>([]);
+  const [savedTemplates, setSavedTemplates] = useState<CurriculumTemplateWithId[]>([]);
 
   const [targetMode, setTargetMode] = useState<LinkTargetMode>("single");
   const [selectedGroupId, setSelectedGroupId] = useState("");
   const [selectedStudentId, setSelectedStudentId] = useState("");
   const [multiStudentIds, setMultiStudentIds] = useState<string[]>([]);
+  const [sessionTemplateId, setSessionTemplateId] = useState("");
+  const [useCustomCurriculum, setUseCustomCurriculum] = useState(false);
+  const [titleManuallyEdited, setTitleManuallyEdited] = useState(false);
   const [videoTitle, setVideoTitle] = useState("");
   const [driveFileId, setDriveFileId] = useState("");
   const [sessionDate, setSessionDate] = useState(() => toIsoDateInput());
@@ -127,13 +143,35 @@ const TeacherDashboardPage = () => {
       setQuizzes(snapshot.docs.map((docSnapshot) => docSnapshot.data() as QuizDoc));
     });
 
+    const unsubscribeTemplates = onSnapshot(
+      collection(db, "curriculumTemplates"),
+      (snapshot) => {
+        setSavedTemplates(
+          snapshot.docs.map((docSnapshot) => ({
+            ...(docSnapshot.data() as CurriculumTemplateDoc),
+            id: docSnapshot.id,
+          })),
+        );
+      },
+      () => {
+        setSavedTemplates([]);
+      },
+    );
+
     return () => {
       unsubscribeStudents();
       unsubscribeSessions();
       unsubscribeGroups();
       unsubscribeQuizzes();
+      unsubscribeTemplates();
     };
   }, [userDoc]);
+
+  const activeTemplates = useMemo(() => resolveActiveTemplates(savedTemplates), [savedTemplates]);
+  const unclassifiedSessionCount = useMemo(
+    () => sessions.filter((s) => !isSessionClassified(s)).length,
+    [sessions],
+  );
 
   const studentMap = useMemo(() => new Map(students.map((s) => [s.uid, s])), [students]);
   const selectedGroup = useMemo(
@@ -145,10 +183,97 @@ const TeacherDashboardPage = () => {
     [editingBatchId, sessions],
   );
 
+  // Target student IDs used for automatic lesson-part numbering
+  const activeTargetStudentIds = useMemo(() => {
+    if (editingSessionId) return selectedStudentId ? [selectedStudentId] : [];
+    if (targetMode === "group" && selectedGroup) {
+      return selectedGroup.studentIds.filter((uid) => studentMap.has(uid));
+    }
+    if (targetMode === "multi") return multiStudentIds.filter((uid) => studentMap.has(uid));
+    return selectedStudentId ? [selectedStudentId] : [];
+  }, [editingSessionId, targetMode, selectedGroup, multiStudentIds, selectedStudentId, studentMap]);
+
+  // Auto-detect stage template from selected student or group
+  useEffect(() => {
+    if (editingSessionId) return;
+    let gradeHint: string | undefined;
+    if (targetMode === "group" && selectedGroup) {
+      gradeHint =
+        selectedGroup.gradeLevel ||
+        studentMap.get(selectedGroup.studentIds[0] ?? "")?.gradeLevel;
+    } else if (targetMode === "single" && selectedStudentId) {
+      gradeHint = studentMap.get(selectedStudentId)?.gradeLevel;
+    } else if (targetMode === "multi" && multiStudentIds.length > 0) {
+      gradeHint = studentMap.get(multiStudentIds[0])?.gradeLevel;
+    }
+    const matched = findTemplateForGrade(activeTemplates, gradeHint);
+    if (matched) {
+      setSessionTemplateId(matched.id);
+    } else if (!sessionTemplateId && activeTemplates[0]) {
+      setSessionTemplateId(activeTemplates[0].id);
+    }
+  }, [
+    editingSessionId,
+    targetMode,
+    selectedGroup,
+    selectedStudentId,
+    multiStudentIds,
+    studentMap,
+    activeTemplates,
+    sessionTemplateId,
+  ]);
+
+  const activeSessionTemplate = useMemo(
+    () => activeTemplates.find((t) => t.id === sessionTemplateId) ?? activeTemplates[0] ?? null,
+    [activeTemplates, sessionTemplateId],
+  );
+
+  const availableSessionUnits = useMemo(
+    () => getUnitsForSelection(activeSessionTemplate, sessionTrack, sessionTerm),
+    [activeSessionTemplate, sessionTrack, sessionTerm],
+  );
+
+  const availableSessionLessons = useMemo(() => {
+    const found = availableSessionUnits.find((u) => u.title === sessionUnit);
+    return found ? found.lessons : [];
+  }, [availableSessionUnits, sessionUnit]);
+
+  const autoNumberMeta = useMemo(() => {
+    if (!sessionLesson.trim()) return null;
+    return computeNextLessonSessionMeta(
+      sessions,
+      activeTargetStudentIds,
+      activeSessionTemplate,
+      sessionTrack,
+      sessionTrack === "term" ? sessionTerm : undefined,
+      sessionUnit,
+      sessionLesson,
+    );
+  }, [
+    sessions,
+    activeTargetStudentIds,
+    activeSessionTemplate,
+    sessionTrack,
+    sessionTerm,
+    sessionUnit,
+    sessionLesson,
+  ]);
+
+  // Auto-fill unified title ("اسم الدرس — الحصة N") & order code when selecting a lesson for a new session
+  useEffect(() => {
+    if (editingSessionId || !autoNumberMeta || !sessionLesson.trim()) return;
+    if (!titleManuallyEdited) {
+      setVideoTitle(autoNumberMeta.suggestedTitle);
+    }
+    setSessionOrder(String(autoNumberMeta.suggestedOrder));
+  }, [editingSessionId, autoNumberMeta, sessionLesson, titleManuallyEdited]);
+
   const resetSessionForm = () => {
     setEditingSessionId(null);
     setEditingBatchId(null);
     setApplyEditToBatch(true);
+    setTitleManuallyEdited(false);
+    setUseCustomCurriculum(false);
     setVideoTitle("");
     setDriveFileId("");
     setSessionDate(toIsoDateInput());
@@ -254,14 +379,16 @@ const TeacherDashboardPage = () => {
 
       if (targetStudentIds.length === 1 && !activeGroup) {
         const student = studentMap.get(targetStudentIds[0]);
+        const resolvedGrade = student?.gradeLevel || activeSessionTemplate?.name;
         const newSession: Omit<SessionDoc, "sessionId"> = {
           studentId: targetStudentIds[0],
-          ...(student?.gradeLevel ? { gradeLevel: student.gradeLevel } : {}),
+          ...(resolvedGrade ? { gradeLevel: resolvedGrade } : {}),
           videoTitle: videoTitle.trim(),
           driveFileId: cleanedDriveId,
           quizPassed: false,
           sessionDate: cleanDate,
           ...(parsedOrder && !Number.isNaN(parsedOrder) ? { sessionOrder: parsedOrder } : {}),
+          ...(autoNumberMeta ? { lessonPart: autoNumberMeta.nextPart } : {}),
           ...(cleanDescription ? { description: cleanDescription } : {}),
           curriculum,
           createdAt: now,
@@ -274,12 +401,11 @@ const TeacherDashboardPage = () => {
         const sessionsCol = collection(db, "sessions");
         targetStudentIds.forEach((uid) => {
           const student = studentMap.get(uid);
+          const resolvedGrade = student?.gradeLevel || activeGroup?.gradeLevel || activeSessionTemplate?.name;
           const ref = doc(sessionsCol);
           const payload: Omit<SessionDoc, "sessionId"> = {
             studentId: uid,
-            ...(student?.gradeLevel || activeGroup?.gradeLevel
-              ? { gradeLevel: student?.gradeLevel || activeGroup?.gradeLevel }
-              : {}),
+            ...(resolvedGrade ? { gradeLevel: resolvedGrade } : {}),
             videoTitle: videoTitle.trim(),
             driveFileId: cleanedDriveId,
             quizPassed: false,
@@ -287,6 +413,7 @@ const TeacherDashboardPage = () => {
             ...(activeGroup ? { groupId: activeGroup.id, groupName: activeGroup.name } : {}),
             ...(batchId ? { batchId } : {}),
             ...(parsedOrder && !Number.isNaN(parsedOrder) ? { sessionOrder: parsedOrder } : {}),
+            ...(autoNumberMeta ? { lessonPart: autoNumberMeta.nextPart } : {}),
             ...(cleanDescription ? { description: cleanDescription } : {}),
             curriculum,
             createdAt: now,
@@ -311,6 +438,7 @@ const TeacherDashboardPage = () => {
   const handleEditSession = (session: SessionWithId) => {
     setTargetMode("single");
     setSelectedStudentId(session.studentId);
+    setTitleManuallyEdited(true);
     setVideoTitle(session.videoTitle);
     setDriveFileId(session.driveFileId);
     setSessionDate(getSessionIsoDate(session));
@@ -323,6 +451,12 @@ const TeacherDashboardPage = () => {
     setSessionTerm(session.curriculum?.term ?? "الفصل الأول");
     setSessionUnit(session.curriculum?.unit ?? "");
     setSessionLesson(session.curriculum?.lesson ?? "");
+    const matchedTpl = findTemplateForGrade(
+      activeTemplates,
+      session.gradeLevel ?? studentMap.get(session.studentId)?.gradeLevel,
+    );
+    if (matchedTpl) setSessionTemplateId(matchedTpl.id);
+    setUseCustomCurriculum(false);
     setFeedback(null);
     setFeedbackError(null);
     setWorkspace("sessions");
@@ -540,6 +674,17 @@ const TeacherDashboardPage = () => {
           </button>
           <button
             type="button"
+            className={workspace === "curriculum" ? "workspace-tab active" : "workspace-tab"}
+            onClick={() => setWorkspace("curriculum")}
+          >
+            <IconBook size={16} />
+            <span>المناهج والتصنيف</span>
+            {unclassifiedSessionCount > 0 && (
+              <span className="workspace-tab-count">{unclassifiedSessionCount}</span>
+            )}
+          </button>
+          <button
+            type="button"
             className={workspace === "groups" ? "workspace-tab active" : "workspace-tab"}
             onClick={() => setWorkspace("groups")}
           >
@@ -723,6 +868,18 @@ const TeacherDashboardPage = () => {
             </>
           )}
 
+          {workspace === "curriculum" && (
+            <div className="panel-wide">
+              <CurriculumManager
+                savedTemplates={savedTemplates}
+                activeTemplates={activeTemplates}
+                sessions={sessions}
+                students={students}
+                groups={groups}
+              />
+            </div>
+          )}
+
           {workspace === "groups" && (
             <article className="panel panel-wide">
               <div className="panel-header">
@@ -738,6 +895,7 @@ const TeacherDashboardPage = () => {
                 students={students}
                 sessions={sessions}
                 quizzes={quizzes}
+                curriculumTemplates={activeTemplates}
                 onLinkSessionToGroup={openGroupSession}
                 onCreateQuizForGroup={openGroupQuiz}
               />
@@ -867,13 +1025,16 @@ const TeacherDashboardPage = () => {
                     )}
 
                     <label className="field">
-                      <span>عنوان الحصة / الفيديو</span>
+                      <span>عنوان الحصة / الفيديو (يتولّد تلقائياً عند اختيار الدرس)</span>
                       <input
                         required
                         type="text"
                         value={videoTitle}
-                        onChange={(event) => setVideoTitle(event.target.value)}
-                        placeholder="مثال: الحصة 3 - التكامل بالتعويض"
+                        onChange={(event) => {
+                          setTitleManuallyEdited(true);
+                          setVideoTitle(event.target.value);
+                        }}
+                        placeholder="مثال: قاعدة السلسلة — الحصة 3"
                       />
                     </label>
                   </div>
@@ -974,43 +1135,174 @@ const TeacherDashboardPage = () => {
                     </p>
                   )}
 
-                  <div className="curriculum-grid">
-                    <label className="field">
-                      <span>المسار</span>
-                      <select
-                        value={sessionTrack}
-                        onChange={(event) => setSessionTrack(event.target.value as "foundation" | "term")}
-                      >
-                        <option value="foundation">التأسيس</option>
-                        <option value="term">الفصل الدراسي</option>
-                      </select>
-                    </label>
-                    {sessionTrack === "term" && (
-                      <label className="field">
-                        <span>الفصل الدراسي</span>
+                  <div className="curriculum-picker-box">
+                    <div className="card-header-row" style={{ marginBottom: 10 }}>
+                      <div>
+                        <strong>تصنيف الحصة ضمن شجرة المنهاج (ترقيم تلقائي)</strong>
+                        <p className="quiz-hint" style={{ margin: "2px 0 0" }}>
+                          اختر المرحلة والفصل والوحدة والدرس ليُرقّم البرنامج الحصة تلقائياً ويرتّبها في شجرة الطالب.
+                        </p>
+                      </div>
+                      <label className="checkbox-field">
                         <input
-                          value={sessionTerm}
-                          onChange={(event) => setSessionTerm(event.target.value)}
-                          placeholder="الفصل الأول"
+                          type="checkbox"
+                          checked={useCustomCurriculum}
+                          onChange={(e) => setUseCustomCurriculum(e.target.checked)}
                         />
+                        <span>إدخال يدوي مخصص</span>
                       </label>
+                    </div>
+
+                    {!useCustomCurriculum ? (
+                      <div className="curriculum-grid">
+                        <label className="field">
+                          <span>1. المرحلة / المادة</span>
+                          <select
+                            value={activeSessionTemplate?.id ?? ""}
+                            onChange={(e) => {
+                              setSessionTemplateId(e.target.value);
+                              setSessionUnit("");
+                              setSessionLesson("");
+                            }}
+                          >
+                            {activeTemplates.map((tpl) => (
+                              <option key={tpl.id} value={tpl.id}>
+                                {tpl.name}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+
+                        <label className="field">
+                          <span>2. المسار / الفصل</span>
+                          <select
+                            value={sessionTrack === "foundation" ? "foundation" : sessionTerm}
+                            onChange={(e) => {
+                              if (e.target.value === "foundation") {
+                                setSessionTrack("foundation");
+                              } else {
+                                setSessionTrack("term");
+                                setSessionTerm(e.target.value);
+                              }
+                              setSessionUnit("");
+                              setSessionLesson("");
+                            }}
+                          >
+                            <option value="foundation">{FOUNDATION_LABEL}</option>
+                            <option value={TERM_1_LABEL}>{TERM_1_LABEL}</option>
+                            <option value={TERM_2_LABEL}>{TERM_2_LABEL}</option>
+                          </select>
+                        </label>
+
+                        <label className="field">
+                          <span>3. الوحدة</span>
+                          <select
+                            value={sessionUnit}
+                            onChange={(e) => {
+                              setSessionUnit(e.target.value);
+                              setSessionLesson("");
+                              setTitleManuallyEdited(false);
+                            }}
+                          >
+                            <option value="">اختر الوحدة...</option>
+                            {availableSessionUnits.map((u) => (
+                              <option key={u.id} value={u.title}>
+                                {u.title}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+
+                        <label className="field">
+                          <span>4. الدرس</span>
+                          <select
+                            value={sessionLesson}
+                            disabled={!sessionUnit}
+                            onChange={(e) => {
+                              setSessionLesson(e.target.value);
+                              setTitleManuallyEdited(false);
+                            }}
+                          >
+                            <option value="">اختر الدرس...</option>
+                            {availableSessionLessons.map((l) => (
+                              <option key={l} value={l}>
+                                {l}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      </div>
+                    ) : (
+                      <div className="curriculum-grid">
+                        <label className="field">
+                          <span>المسار</span>
+                          <select
+                            value={sessionTrack}
+                            onChange={(event) => setSessionTrack(event.target.value as "foundation" | "term")}
+                          >
+                            <option value="foundation">{FOUNDATION_LABEL}</option>
+                            <option value="term">الفصل الدراسي</option>
+                          </select>
+                        </label>
+                        {sessionTrack === "term" && (
+                          <label className="field">
+                            <span>الفصل الدراسي</span>
+                            <input
+                              value={sessionTerm}
+                              onChange={(event) => setSessionTerm(event.target.value)}
+                              placeholder={TERM_1_LABEL}
+                            />
+                          </label>
+                        )}
+                        <label className="field">
+                          <span>الوحدة</span>
+                          <input
+                            value={sessionUnit}
+                            onChange={(event) => setSessionUnit(event.target.value)}
+                            placeholder="الوحدة الأولى"
+                          />
+                        </label>
+                        <label className="field">
+                          <span>الدرس</span>
+                          <input
+                            value={sessionLesson}
+                            onChange={(event) => {
+                              setSessionLesson(event.target.value);
+                              setTitleManuallyEdited(false);
+                            }}
+                            placeholder="اسم الدرس"
+                          />
+                        </label>
+                      </div>
                     )}
-                    <label className="field">
-                      <span>الوحدة</span>
-                      <input
-                        value={sessionUnit}
-                        onChange={(event) => setSessionUnit(event.target.value)}
-                        placeholder="الوحدة الأولى"
-                      />
-                    </label>
-                    <label className="field">
-                      <span>الدرس</span>
-                      <input
-                        value={sessionLesson}
-                        onChange={(event) => setSessionLesson(event.target.value)}
-                        placeholder="اسم الدرس"
-                      />
-                    </label>
+
+                    {!editingSessionId && autoNumberMeta && sessionLesson.trim() && (
+                      <div className="auto-number-banner">
+                        <div>
+                          <strong>
+                            ترقيم تلقائي: الحصة رقم {autoNumberMeta.nextPart} لدرس «{sessionLesson}»
+                          </strong>
+                          <span>
+                            {autoNumberMeta.existingCount > 0
+                              ? ` (تم رصد ${autoNumberMeta.existingCount} حصة سابقة لنفس الدرس)`
+                              : " (أول حصة لهذا الدرس)"}
+                            {" · "}الاسم المقترح: «{autoNumberMeta.suggestedTitle}»
+                          </span>
+                        </div>
+                        {videoTitle !== autoNumberMeta.suggestedTitle && (
+                          <button
+                            type="button"
+                            className="btn-secondary btn-sm"
+                            onClick={() => {
+                              setTitleManuallyEdited(false);
+                              setVideoTitle(autoNumberMeta.suggestedTitle);
+                            }}
+                          >
+                            اعتماد الاسم الموحّد
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   <label className="field">
@@ -1088,6 +1380,7 @@ const TeacherDashboardPage = () => {
                 sessions={sessions}
                 groups={groups}
                 quizzes={quizzes}
+                curriculumTemplates={activeTemplates}
                 initialSelectedStudentId={focusedStudentId}
                 isOwner={userDoc.isOwner}
                 onAddSession={openStudentSession}
@@ -1121,6 +1414,7 @@ const TeacherDashboardPage = () => {
                 }))}
                 students={students}
                 groups={groups}
+                curriculumTemplates={activeTemplates}
                 assignedStudentId={quizStudentId}
                 initialGroupId={quizGroupId}
                 initialEditQuizId={quizToEditId}

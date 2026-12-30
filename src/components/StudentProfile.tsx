@@ -26,6 +26,7 @@ import {
 } from "@/components/Icons";
 import DriveFolderExplorer from "@/components/DriveFolderExplorer";
 import type { GroupWithId } from "@/components/GroupManager";
+import type { CurriculumTemplateWithId } from "@/utils/curriculum";
 import type { QuizDoc, SessionDoc, StudentCredentialDoc, UserDoc } from "@/types";
 
 type SessionWithId = SessionDoc & { id: string };
@@ -34,6 +35,7 @@ type QuizWithId = QuizDoc & { id: string };
 interface StudentProfileProps {
   student: UserDoc;
   studentGroups: GroupWithId[];
+  curriculumTemplates?: CurriculumTemplateWithId[];
   onClose: () => void;
   onAddSession: (student: UserDoc) => void;
   onAddQuiz: (student: UserDoc) => void;
@@ -45,6 +47,7 @@ interface StudentProfileProps {
 const StudentProfile = ({
   student,
   studentGroups,
+  curriculumTemplates = [],
   onClose,
   onAddSession,
   onAddQuiz,
@@ -291,7 +294,21 @@ const StudentProfile = ({
           </label>
           <label className="field">
             <span>المرحلة الدراسية</span>
-            <input value={gradeLevel} onChange={(event) => setGradeLevel(event.target.value)} />
+            {curriculumTemplates.length > 0 ? (
+              <select value={gradeLevel} onChange={(event) => setGradeLevel(event.target.value)}>
+                <option value="">غير محددة</option>
+                {gradeLevel && !curriculumTemplates.some((t) => t.name === gradeLevel) && (
+                  <option value={gradeLevel}>{gradeLevel} (تسمية سابقة)</option>
+                )}
+                {curriculumTemplates.map((tpl) => (
+                  <option key={tpl.id} value={tpl.name}>
+                    {tpl.name}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <input value={gradeLevel} onChange={(event) => setGradeLevel(event.target.value)} />
+            )}
           </label>
           <label className="field">
             <span>معرّف مجلد Google Drive</span>

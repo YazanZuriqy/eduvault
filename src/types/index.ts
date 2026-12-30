@@ -67,6 +67,24 @@ export interface StudentInviteDoc {
   premiumExpiresAt?: number;
 }
 
+export interface CurriculumUnitTemplate {
+  id: string;
+  title: string;
+  order: number;
+  lessons: string[];
+}
+
+export interface CurriculumTemplateDoc {
+  id?: string;
+  name: string;
+  order?: number;
+  foundationUnits: CurriculumUnitTemplate[];
+  term1Units: CurriculumUnitTemplate[];
+  term2Units: CurriculumUnitTemplate[];
+  createdAt: number;
+  updatedAt?: number;
+}
+
 export interface GroupDoc {
   id?: string;
   name: string;
@@ -99,6 +117,8 @@ export interface SessionDoc {
   sessionDate?: string;
   // ترتيب اختياري للحصة داخل الدرس/الوحدة لضبط التسلسل المنطقي.
   sessionOrder?: number;
+  // رقم الحصة التلقائي داخل الدرس نفسه (1، 2، 3...) لضمان تسمية وترتيب موحدين.
+  lessonPart?: number;
   // وصف أو ملاحظات المعلّم حول الحصة أو الواجب المطلوب.
   description?: string;
   curriculum?: {
@@ -140,6 +160,7 @@ export interface QuizDoc {
   draftStudentIds?: string[];
   title?: string;
   description?: string;
+  gradeLevel?: string;
   type?: "daily" | "comprehensive";
   curriculum?: {
     track: "foundation" | "term";

@@ -3622,3 +3622,324 @@ textarea:focus-visible {
     padding: 16px;
   }
 }
+
+
+/* =========================================================================
+   CURRICULUM MANAGER, AUTO-NUMBERING & LOCAL QUIZ JSON IMPORT/EXPORT
+   ========================================================================= */
+.curriculum-manager-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.curriculum-editor-grid {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(250px, 310px) minmax(0, 1fr);
+  align-items: start;
+}
+
+.curriculum-stage-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.curriculum-stage-btn {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  text-align: start;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--paper);
+  color: var(--ink);
+  cursor: pointer;
+  transition: border-color 150ms ease, background 150ms ease;
+}
+
+.curriculum-stage-btn:hover {
+  border-color: var(--forest);
+}
+
+.curriculum-stage-btn.active {
+  background: var(--forest);
+  border-color: var(--forest);
+  color: #ffffff;
+}
+
+.curriculum-stage-btn span {
+  font-size: 0.8rem;
+  opacity: 0.78;
+}
+
+.curriculum-add-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--border-strong);
+}
+
+.curriculum-units-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.curriculum-unit-card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--paper);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.curriculum-unit-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.curriculum-unit-title-input {
+  flex: 1;
+  min-width: 180px;
+  font-weight: 700;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.curriculum-lessons-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-inline-start: 16px;
+  border-inline-start: 2px solid var(--border-strong);
+}
+
+.curriculum-lesson-row,
+.curriculum-add-lesson-row,
+.curriculum-add-unit-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.curriculum-lesson-num {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--muted);
+  min-width: 54px;
+}
+
+.curriculum-lesson-row input,
+.curriculum-add-lesson-row input,
+.curriculum-add-unit-bar input {
+  flex: 1;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.curriculum-add-unit-bar {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--border-strong);
+}
+
+.curriculum-picker-box {
+  background: var(--paper);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.auto-number-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+  background: rgba(15, 118, 110, 0.08);
+  border: 1px solid rgba(15, 118, 110, 0.28);
+  color: var(--forest);
+  font-size: 0.88rem;
+}
+
+.auto-number-banner strong {
+  display: block;
+}
+
+.safety-callout {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 16px;
+  border-radius: var(--radius-md);
+  background: rgba(15, 118, 110, 0.08);
+  border: 1px solid rgba(15, 118, 110, 0.3);
+  color: var(--forest);
+}
+
+.safety-callout p {
+  margin: 4px 0 0;
+  font-size: 0.88rem;
+  color: var(--ink);
+}
+
+.info-banner-card {
+  padding: 12px;
+  border-radius: var(--radius-sm);
+  background: rgba(212, 239, 88, 0.2);
+  border: 1px solid rgba(15, 35, 31, 0.16);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 0.85rem;
+}
+
+.info-banner-card p {
+  margin: 0;
+}
+
+.reclassify-dest-panel {
+  margin-top: 14px;
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  background: var(--paper);
+  border: 1px solid var(--border-strong);
+}
+
+.reclassify-dest-panel h3 {
+  margin: 0 0 10px;
+  font-size: 0.98rem;
+}
+
+.reclassify-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 440px;
+  overflow-y: auto;
+}
+
+.reclassify-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 11px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  cursor: pointer;
+}
+
+.reclassify-row.selected {
+  border-color: var(--forest);
+  background: rgba(15, 118, 110, 0.05);
+}
+
+.reclassify-row-body {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  flex: 1;
+}
+
+.reclassify-row-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.reclassify-preview-badge {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--forest);
+  background: rgba(212, 239, 88, 0.35);
+  padding: 4px 10px;
+  border-radius: 999px;
+  align-self: flex-start;
+}
+
+.quiz-json-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 16px;
+  border-radius: var(--radius-md);
+  background: var(--paper);
+  border: 1px solid var(--border);
+}
+
+.quiz-json-bar-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.quiz-json-bar-info span {
+  font-size: 0.84rem;
+  color: var(--muted);
+}
+
+.quiz-json-drawer {
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  background: var(--paper);
+  border: 1px dashed var(--forest);
+}
+
+.quiz-import-preview {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.quiz-import-preview ul {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.quiz-import-preview li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--paper);
+  font-size: 0.88rem;
+}
+
+@media (max-width: 900px) {
+  .curriculum-editor-grid {
+    grid-template-columns: 1fr;
+  }
+}

@@ -15,6 +15,7 @@ import { computeStudentProgress } from "@/utils/progress";
 import { IconCopy, IconLayers, IconLock, IconSearch, IconTrash, IconUnlock, IconUsers } from "@/components/Icons";
 import StudentProfile from "@/components/StudentProfile";
 import type { GroupWithId } from "@/components/GroupManager";
+import type { CurriculumTemplateWithId } from "@/utils/curriculum";
 import type { QuizDoc, SessionDoc, StudentInviteDoc, UserDoc } from "@/types";
 
 type SessionWithId = SessionDoc & { id: string };
@@ -24,6 +25,7 @@ interface StudentManagerProps {
   sessions: SessionWithId[];
   groups: GroupWithId[];
   quizzes: QuizDoc[];
+  curriculumTemplates?: CurriculumTemplateWithId[];
   initialSelectedStudentId?: string;
   isOwner?: boolean;
   onAddSession: (student: UserDoc) => void;
@@ -52,6 +54,7 @@ const StudentManager = ({
   sessions,
   groups,
   quizzes,
+  curriculumTemplates = [],
   initialSelectedStudentId,
   isOwner,
   onAddSession,
@@ -209,6 +212,7 @@ const StudentManager = ({
           key={selectedStudent.uid}
           student={selectedStudent}
           studentGroups={groupsByUid.get(selectedStudent.uid) ?? []}
+          curriculumTemplates={curriculumTemplates}
           onClose={() => setSelectedStudentId(null)}
           onAddSession={onAddSession}
           onAddQuiz={onAddQuiz}
@@ -412,13 +416,24 @@ const StudentManager = ({
             </label>
 
             <label className="field">
-              <span>المرحلة الدراسية</span>
-              <input
-                type="text"
-                value={gradeLevel}
-                onChange={(event) => setGradeLevel(event.target.value)}
-                placeholder="مثال: الأول ثانوي علمي"
-              />
+              <span>المرحلة الدراسية (من قالب المناهج الموحّد)</span>
+              {curriculumTemplates.length > 0 ? (
+                <select value={gradeLevel} onChange={(event) => setGradeLevel(event.target.value)}>
+                  <option value="">اختر المرحلة الدراسية...</option>
+                  {curriculumTemplates.map((tpl) => (
+                    <option key={tpl.id} value={tpl.name}>
+                      {tpl.name}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  type="text"
+                  value={gradeLevel}
+                  onChange={(event) => setGradeLevel(event.target.value)}
+                  placeholder="مثال: الأول الثانوي الأكاديمي (الحادي عشر)"
+                />
+              )}
             </label>
           </div>
 
