@@ -1,4 +1,4 @@
-import type { QuizDoc, SessionDoc } from "@/types";
+import type { QuizAttemptDoc, QuizDoc, QuizSolutionViewDoc, SessionDoc } from "@/types";
 
 export type SessionWithId = SessionDoc & { id: string };
 
@@ -123,5 +123,171 @@ export const computeStudentProgress = (
     progressPct,
     watchPct,
     averageQuizScore,
+  };
+};
+
+// =========================================================================
+// SEPARATE QUIZ PROGRESS & DETAILED ANALYTICS SUMMARY
+// =========================================================================
+export type QuizAttemptWithId = QuizAttemptDoc & { id: string };
+export type QuizSolutionViewWithId = QuizSolutionViewDoc & { id: string };
+export type QuizWithId = QuizDoc & { id: string };
+
+export interface PerQuizMonitorSummary {
+  quizId: string;
+  title: string;
+  type: "daily" | "comprehensive";
+  passThreshold: number;
+  attemptsCount: number;
+  bestScore: number | null;
+  latestScore: number | null;
+  firstScore: number | null;
+  passed: boolean;
+  attempts: QuizAttemptWithId[];
+  latestAttempt: QuizAttemptWithId | null;
+  wrongCountLatest: number;
+  solutionOpenCount: number;
+  solutionFirstOpenedAt: number | null;
+  solutionLastOpenedAt: number | null;
+  curriculumLabel?: string;
+}
+
+export interface QuizAnalyticsSummary {
+  totalQuizzes: number;
+  attemptedQuizzesCount: number;
+  passedQuizzesCount: number;
+  needsImprovementCount: number;
+  unattemptedCount: number;
+  // نسبة إنجاز الاختبارات المستقلة عن نسبة إنجاز الحصص (0..100).
+  quizProgressPct: number;
+  averageBestScore: number | null;
+  totalAttempts: number;
+  totalModelSolutionOpens: number;
+  quizzesWithSolutionOpened: number;
+  perQuiz: PerQuizMonitorSummary[];
+  // سلسلة المحاولات مرتّبة زمنياً لرسم منحنى تطور العلامات.
+  trendPoints: {
+    attemptId: string;
+    quizTitle: string;
+    attemptNumber: number;
+    scorePercent: number;
+    passed: boolean;
+    submittedAt: number;
+  }[];
+}
+
+export const computeQuizAnalyticsSummary = (
+  assignedQuizzes: QuizWithId[],
+  attempts: QuizAttemptWithId[],
+  solutionViews: QuizSolutionViewWithId[],
+): QuizAnalyticsSummary => {
+  const publishedAssigned = assignedQuizzes.filter((q) => q.status !== "draft");
+  const viewsByQuiz = new Map<string, QuizSolutionViewWithId>();
+  solutionViews.forEach((v) => {
+    if (v.quizId) viewsByQuiz.set(v.quizId, v);
+  });
+
+  const attemptsByQuiz = new Map<string, QuizAttemptWithId[]>();
+  attempts.forEach((att) => {
+    const list = attemptsByQuiz.get(att.quizId) ?? [];
+    list.push(att);
+    attemptsByQuiz.set(att.quizId, list);
+  });
+
+  // Sort each quiz's attempts chronologically (oldest -> newest)
+  attemptsByQuiz.forEach((list) => {
+    list.sort((a, b) => a.submittedAt - b.submittedAt || a.attemptNumber - b.attemptNumber);
+  });
+
+  // Collect union of all assigned quizzes + any quizIds present in attempts (critical for Parent Portal where quizzes collection isn't queried)
+  const quizOrderIds: string[] = [];
+  const quizMetaMap = new Map<string, QuizWithId>();
+  publishedAssigned.forEach((q) => {
+    quizMetaMap.set(q.id, q);
+    quizOrderIds.push(q.id);
+  });
+  attemptsByQuiz.forEach((_list, qId) => {
+    if (!quizMetaMap.has(qId)) {
+      quizOrderIds.push(qId);
+    }
+  });
+
+  const perQuiz: PerQuizMonitorSummary[] = quizOrderIds.map((qId) => {
+    const meta = quizMetaMap.get(qId);
+    const list = attemptsByQuiz.get(qId) ?? [];
+    const view = viewsByQuiz.get(qId);
+    const first = list[0] ?? null;
+    const latest = list[list.length - 1] ?? null;
+    const bestScore = list.length > 0 ? Math.max(...list.map((a) => a.scorePercent)) : null;
+    const passed = list.some((a) => a.passed);
+    const title = meta?.title || latest?.quizTitle || "اختبار مكلّف";
+    const passThreshold = meta?.passThreshold ?? latest?.passThreshold ?? 80;
+    const curriculumParts = meta?.curriculum
+      ? [meta.curriculum.track === "foundation" ? "التأسيس" : meta.curriculum.term, meta.curriculum.unit, meta.curriculum.lesson].filter(Boolean)
+      : [];
+
+    return {
+      quizId: qId,
+      title,
+      type: meta?.type ?? "daily",
+      passThreshold,
+      attemptsCount: list.length,
+      bestScore,
+      latestScore: latest ? latest.scorePercent : null,
+      firstScore: first ? first.scorePercent : null,
+      passed,
+      attempts: list,
+      latestAttempt: latest,
+      wrongCountLatest: latest ? latest.wrongQuestionIndices.length : 0,
+      solutionOpenCount: view?.openCount ?? 0,
+      solutionFirstOpenedAt: view?.firstOpenedAt ?? null,
+      solutionLastOpenedAt: view?.lastOpenedAt ?? null,
+      ...(curriculumParts.length > 0 ? { curriculumLabel: curriculumParts.join(" › ") } : {}),
+    };
+  });
+
+  const totalQuizzes = perQuiz.length;
+  const passedQuizzesCount = perQuiz.filter((q) => q.passed).length;
+  const attemptedQuizzesCount = perQuiz.filter((q) => q.attemptsCount > 0).length;
+  const needsImprovementCount = perQuiz.filter((q) => q.attemptsCount > 0 && !q.passed).length;
+  const unattemptedCount = Math.max(0, totalQuizzes - attemptedQuizzesCount);
+
+  const quizProgressPct =
+    totalQuizzes > 0 ? Math.round((passedQuizzesCount / totalQuizzes) * 100) : 0;
+
+  const bestScores = perQuiz.map((q) => q.bestScore).filter((s): s is number => s !== null);
+  const averageBestScore =
+    bestScores.length > 0
+      ? Math.round(bestScores.reduce((sum, v) => sum + v, 0) / bestScores.length)
+      : null;
+
+  const totalAttempts = attempts.length;
+  const totalModelSolutionOpens = solutionViews.reduce((sum, v) => sum + (v.openCount || 0), 0);
+  const quizzesWithSolutionOpened = solutionViews.filter((v) => (v.openCount || 0) > 0).length;
+
+  const trendPoints = [...attempts]
+    .sort((a, b) => a.submittedAt - b.submittedAt)
+    .map((a) => ({
+      attemptId: a.id,
+      quizTitle: quizMetaMap.get(a.quizId)?.title || a.quizTitle || "اختبار",
+      attemptNumber: a.attemptNumber,
+      scorePercent: a.scorePercent,
+      passed: a.passed,
+      submittedAt: a.submittedAt,
+    }));
+
+  return {
+    totalQuizzes,
+    attemptedQuizzesCount,
+    passedQuizzesCount,
+    needsImprovementCount,
+    unattemptedCount,
+    quizProgressPct,
+    averageBestScore,
+    totalAttempts,
+    totalModelSolutionOpens,
+    quizzesWithSolutionOpened,
+    perQuiz,
+    trendPoints,
   };
 };

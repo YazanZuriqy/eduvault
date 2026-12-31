@@ -5,13 +5,21 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { collection, getDocs, limit, query, where } from "firebase/firestore";
 import { getFirebaseDb } from "@/utils/firebase";
 import { compareSessionsChronological, formatCurriculumBreadcrumb, formatSessionDate } from "@/utils/dates";
-import { computeStudentProgress } from "@/utils/progress";
+import {
+  computeQuizAnalyticsSummary,
+  computeStudentProgress,
+  type QuizAttemptWithId,
+  type QuizSolutionViewWithId,
+} from "@/utils/progress";
 import { IconPrinter } from "@/components/Icons";
-import type { SessionDoc, UserDoc } from "@/types";
+import QuizAnalyticsReport from "@/components/QuizAnalyticsReport";
+import type { QuizAttemptDoc, QuizSolutionViewDoc, SessionDoc, UserDoc } from "@/types";
 
 interface ParentData {
   student: UserDoc;
   sessions: (SessionDoc & { id: string })[];
+  quizAttempts: QuizAttemptWithId[];
+  solutionViews: QuizSolutionViewWithId[];
 }
 
 const ParentPortalContent = () => {
@@ -67,13 +75,25 @@ const ParentPortalContent = () => {
       const reports: ParentData[] = await Promise.all(
         studentsSnap.docs.map(async (studentDoc) => {
           const student = { ...(studentDoc.data() as UserDoc), uid: studentDoc.id };
-          const sessionsSnap = await getDocs(
-            query(collection(db, "sessions"), where("studentId", "==", student.uid), limit(500)),
-          );
+          const [sessionsSnap, attemptsSnap, viewsSnap] = await Promise.all([
+            getDocs(query(collection(db, "sessions"), where("studentId", "==", student.uid), limit(500))),
+            getDocs(
+              query(collection(db, "quizAttempts"), where("studentId", "==", student.uid), limit(500)),
+            ).catch(() => null),
+            getDocs(
+              query(collection(db, "quizSolutionViews"), where("studentId", "==", student.uid), limit(500)),
+            ).catch(() => null),
+          ]);
           const sessions = sessionsSnap.docs
             .map((d) => ({ ...(d.data() as SessionDoc), id: d.id }))
             .sort((a, b) => compareSessionsChronological(a, b, "asc"));
-          return { student, sessions };
+          const quizAttempts: QuizAttemptWithId[] = attemptsSnap
+            ? attemptsSnap.docs.map((d) => ({ ...(d.data() as QuizAttemptDoc), id: d.id }))
+            : [];
+          const solutionViews: QuizSolutionViewWithId[] = viewsSnap
+            ? viewsSnap.docs.map((d) => ({ ...(d.data() as QuizSolutionViewDoc), id: d.id }))
+            : [];
+          return { student, sessions, quizAttempts, solutionViews };
         }),
       );
 
@@ -86,10 +106,12 @@ const ParentPortalContent = () => {
   };
 
   const stats = computeStudentProgress(data?.sessions ?? []);
+  const quizStats = computeQuizAnalyticsSummary([], data?.quizAttempts ?? [], data?.solutionViews ?? []);
 
   const R = 48;
   const C = 2 * Math.PI * R;
   const dashOffset = C - (C * stats.progressPct) / 100;
+  const quizDashOffset = C - (C * quizStats.quizProgressPct) / 100;
 
   return (
     <main className="parent-shell">
@@ -99,24 +121,7 @@ const ParentPortalContent = () => {
             <h1 className="parent-heading">بوابة ولي الأمر — متابعة تقدم الطالب</h1>
           </div>
           <div className="form-actions-row no-print">
-            {childrenReports.length > 1 && (
-          <div className="segmented-control no-print" role="tablist" aria-label="اختيار الطالب" style={{ marginBottom: 16 }}>
-            {childrenReports.map((item, idx) => (
-              <button
-                key={item.student.uid}
-                type="button"
-                role="tab"
-                aria-selected={selectedChildIdx === idx}
-                className={selectedChildIdx === idx ? "segmented-btn active" : "segmented-btn"}
-                onClick={() => setSelectedChildIdx(idx)}
-              >
-                {item.student.displayName}
-              </button>
-            ))}
-          </div>
-        )}
-
-        {data && (
+            {data && (
               <button type="button" className="studio-topbar-btn" onClick={() => window.print()}>
                 <IconPrinter size={15} />
                 <span>طباعة التقرير</span>
@@ -196,47 +201,76 @@ const ParentPortalContent = () => {
             </div>
 
             <div className="parent-kpi-row">
-              <div className="parent-ring-wrap">
-                <svg width="120" height="120" viewBox="0 0 120 120" aria-hidden="true">
-                  <circle cx="60" cy="60" r={R} fill="none" stroke="rgba(255,255,255,0.1)" strokeWidth="9" />
-                  <circle
-                    cx="60"
-                    cy="60"
-                    r={R}
-                    fill="none"
-                    stroke="#d4ef58"
-                    strokeWidth="9"
-                    strokeLinecap="round"
-                    strokeDasharray={C}
-                    strokeDashoffset={dashOffset}
-                    transform="rotate(-90 60 60)"
-                    style={{ transition: "stroke-dashoffset 850ms cubic-bezier(0.22,1,0.36,1)" }}
-                  />
-                </svg>
-                <div className="parent-ring-label">
-                  <span className="parent-ring-pct">{stats.progressPct}%</span>
-                  <span className="parent-ring-sub">إنجاز</span>
+              <div className="student-dual-rings">
+                <div className="parent-ring-wrap">
+                  <svg width="120" height="120" viewBox="0 0 120 120" aria-hidden="true">
+                    <circle cx="60" cy="60" r={R} fill="none" stroke="rgba(255,255,255,0.1)" strokeWidth="9" />
+                    <circle
+                      cx="60"
+                      cy="60"
+                      r={R}
+                      fill="none"
+                      stroke="#d4ef58"
+                      strokeWidth="9"
+                      strokeLinecap="round"
+                      strokeDasharray={C}
+                      strokeDashoffset={dashOffset}
+                      transform="rotate(-90 60 60)"
+                      style={{ transition: "stroke-dashoffset 850ms cubic-bezier(0.22,1,0.36,1)" }}
+                    />
+                  </svg>
+                  <div className="parent-ring-label">
+                    <span className="parent-ring-pct">{stats.progressPct}%</span>
+                    <span className="parent-ring-sub">إنجاز الحصص</span>
+                  </div>
+                </div>
+
+                <div className="parent-ring-wrap">
+                  <svg width="120" height="120" viewBox="0 0 120 120" aria-hidden="true">
+                    <circle cx="60" cy="60" r={R} fill="none" stroke="rgba(255,255,255,0.1)" strokeWidth="9" />
+                    <circle
+                      cx="60"
+                      cy="60"
+                      r={R}
+                      fill="none"
+                      stroke="#38bdf8"
+                      strokeWidth="9"
+                      strokeLinecap="round"
+                      strokeDasharray={C}
+                      strokeDashoffset={quizDashOffset}
+                      transform="rotate(-90 60 60)"
+                      style={{ transition: "stroke-dashoffset 850ms cubic-bezier(0.22,1,0.36,1)" }}
+                    />
+                  </svg>
+                  <div className="parent-ring-label">
+                    <span className="parent-ring-pct">{quizStats.quizProgressPct}%</span>
+                    <span className="parent-ring-sub">إنجاز الاختبارات</span>
+                  </div>
                 </div>
               </div>
 
               <div className="parent-kpi-grid">
                 <div className="parent-kpi-cell">
-                  <strong>{stats.totalSessions}</strong>
-                  <span>إجمالي الحصص</span>
-                </div>
-                <div className="parent-kpi-cell">
-                  <strong>{stats.watchedCount}</strong>
-                  <span>تمت مشاهدتها</span>
-                </div>
-                <div className="parent-kpi-cell parent-kpi-cell--accent">
-                  <strong>{stats.completedCount}</strong>
+                  <strong>{stats.completedCount} / {stats.totalSessions}</strong>
                   <span>حصص مكتملة</span>
                 </div>
                 <div className="parent-kpi-cell">
+                  <strong>{quizStats.passedQuizzesCount} / {quizStats.totalQuizzes}</strong>
+                  <span>اختبارات مجتازة</span>
+                </div>
+                <div className="parent-kpi-cell parent-kpi-cell--accent">
                   <strong>
-                    {stats.averageQuizScore !== null ? `${stats.averageQuizScore}%` : stats.quizPassedCount}
+                    {quizStats.averageBestScore !== null
+                      ? `${quizStats.averageBestScore}%`
+                      : stats.averageQuizScore !== null
+                        ? `${stats.averageQuizScore}%`
+                        : "—"}
                   </strong>
-                  <span>{stats.averageQuizScore !== null ? "متوسط الاختبارات" : "اختبارات مجتازة"}</span>
+                  <span>متوسط علامات الاختبارات</span>
+                </div>
+                <div className="parent-kpi-cell">
+                  <strong>{quizStats.totalAttempts}</strong>
+                  <span>إجمالي المحاولات · {quizStats.totalModelSolutionOpens} فتح حل</span>
                 </div>
               </div>
             </div>
@@ -287,6 +321,16 @@ const ParentPortalContent = () => {
                   </tbody>
                 </table>
               )}
+            </div>
+
+            <div className="parent-quiz-report-wrap">
+              <h3 className="parent-section-title">التقرير الإحصائي المفصّل للاختبارات والمحاولات</h3>
+              <QuizAnalyticsReport
+                assignedQuizzes={[]}
+                attempts={data.quizAttempts}
+                solutionViews={data.solutionViews}
+                viewerRole="parent"
+              />
             </div>
 
             <p className="parent-disclaimer">

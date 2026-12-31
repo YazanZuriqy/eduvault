@@ -76,6 +76,7 @@ const cloneQuestion = (source: QuestionDraft): QuestionDraft => ({
   options: [...source.options],
   correctAnswer: source.correctAnswer,
   points: source.points ?? 1,
+  ...(source.explanation ? { explanation: source.explanation } : {}),
   ...(source.questionMedia ? { questionMedia: source.questionMedia.map((m) => ({ ...m })) } : {}),
   ...(source.optionMedia
     ? {
@@ -116,6 +117,7 @@ const QuizBuilder = ({
   const [lesson, setLesson] = useState("");
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
+  const [modelSolution, setModelSolution] = useState("");
   const [selectedStudentIds, setSelectedStudentIds] = useState<string[]>(assignedStudentId ? [assignedStudentId] : []);
   const [studentSessionMap, setStudentSessionMap] = useState<Record<string, string>>({});
   const [passThreshold, setPassThreshold] = useState(80);
@@ -269,6 +271,7 @@ const QuizBuilder = ({
           draftStudentIds: [],
           title: item.title,
           ...(item.description ? { description: item.description } : {}),
+          ...(item.modelSolution ? { modelSolution: item.modelSolution } : {}),
           ...(item.gradeLevel ? { gradeLevel: item.gradeLevel } : {}),
           type: item.type,
           status: "draft",
@@ -315,6 +318,7 @@ const QuizBuilder = ({
     const exported = serializeQuizForExport({
       title: title.trim() || "اختبار EduVault",
       description: description.trim(),
+      modelSolution: modelSolution.trim(),
       gradeLevel: gradeLevel || activeQuizTemplate?.name,
       type: quizType,
       curriculum: {
@@ -337,6 +341,7 @@ const QuizBuilder = ({
     setEditingCreatedAt(asDuplicate ? null : quiz.createdAt ?? null);
     setTitle(asDuplicate ? `${quiz.title || "اختبار"} (نسخة)` : quiz.title ?? "");
     setDescription(quiz.description ?? "");
+    setModelSolution(quiz.modelSolution ?? "");
     setGradeLevel(quiz.gradeLevel ?? curriculumTemplates[0]?.name ?? "");
     setQuizType(quiz.type ?? "daily");
     setTrack(quiz.curriculum?.track ?? "term");
@@ -500,6 +505,7 @@ const QuizBuilder = ({
     setQuestions([createEmptyQuestion()]);
     setTitle("");
     setDescription("");
+    setModelSolution("");
     setSelectedStudentIds([]);
     setStudentSessionMap({});
     setUnit("");
@@ -552,7 +558,7 @@ const QuizBuilder = ({
       const sessionIds = Object.values(cleanedSessionMap);
 
       const cleanedQuestions: QuizQuestion[] = questions.map(
-        ({ question, options, correctAnswer, questionMedia, optionMedia, points }) => {
+        ({ question, options, correctAnswer, questionMedia, optionMedia, points, explanation }) => {
           const cleanQuestionMedia = (questionMedia ?? [])
             .map((m) => ({ ...m, url: normalizeDriveImageUrl(m.url) }))
             .filter((m) => Boolean(m.url));
@@ -572,6 +578,7 @@ const QuizBuilder = ({
             options,
             correctAnswer,
             points: points ?? 1,
+            ...(explanation?.trim() ? { explanation: explanation.trim() } : {}),
             ...(cleanQuestionMedia.length > 0 ? { questionMedia: cleanQuestionMedia } : {}),
             ...(Object.keys(cleanOptionMedia).length > 0 ? { optionMedia: cleanOptionMedia } : {}),
           };
@@ -588,6 +595,7 @@ const QuizBuilder = ({
         ...(status === "draft" ? { draftStudentIds: selectedStudentIds } : { draftStudentIds: [] }),
         ...(title.trim() ? { title: title.trim() } : {}),
         ...(description.trim() ? { description: description.trim() } : {}),
+        ...(modelSolution.trim() ? { modelSolution: modelSolution.trim() } : {}),
         ...(gradeLevel.trim() ? { gradeLevel: gradeLevel.trim() } : {}),
         type: quizType,
         status,
@@ -610,6 +618,7 @@ const QuizBuilder = ({
           ...quizPayload,
           title: title.trim() ? title.trim() : deleteField(),
           description: description.trim() ? description.trim() : deleteField(),
+          modelSolution: modelSolution.trim() ? modelSolution.trim() : deleteField(),
           gradeLevel: gradeLevel.trim() ? gradeLevel.trim() : deleteField(),
         });
       } else {
@@ -961,6 +970,18 @@ const QuizBuilder = ({
           />
         </label>
       </div>
+
+      <label className="field">
+        <span>ملخص / ملاحظات الحل النموذجي العام (تظهر للطالب فقط بعد إنهاء الاختبار — اختياري)</span>
+        <input
+          value={modelSolution}
+          onChange={(event) => setModelSolution(event.target.value)}
+          placeholder="مثال: تذكّر قاعدة السلسلة عند اشتقاق الاقتران المركّب..."
+          dir="rtl"
+          lang="ar"
+          className="arabic-text-field"
+        />
+      </label>
 
       <div className="curriculum-picker-box">
         <div className="card-header-row" style={{ marginBottom: 8 }}>
@@ -1424,6 +1445,18 @@ const QuizBuilder = ({
                   </button>
                 </div>
               </div>
+
+              <label className="field" style={{ marginTop: 10 }}>
+                <span>الحل النموذجي / خطوات الحل لهذا السؤال (اختياري — يدعم معادلات $...$ ويظهر بعد إنهاء الاختبار)</span>
+                <input
+                  value={question.explanation ?? ""}
+                  onChange={(event) => updateQuestion(question.key, { explanation: event.target.value })}
+                  placeholder="مثال: بتطبيق قاعدة القوة $f'(x)=3x^2-2$ ثم التعويض عند $x=1$"
+                  dir="rtl"
+                  lang="ar"
+                  className="arabic-text-field"
+                />
+              </label>
             </article>
           );
         })}

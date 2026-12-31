@@ -4,14 +4,16 @@ import { useEffect, useMemo, useState } from "react";
 import { collection, doc, getDoc, getDocs, limit, query, updateDoc, where } from "firebase/firestore";
 import { getFirebaseDb } from "@/utils/firebase";
 import { normalizeDriveImageUrl } from "@/utils/media";
-import { IconCheckCircle } from "@/components/Icons";
+import { recordQuizAttempt, recordQuizSolutionOpen } from "@/utils/quizMonitor";
+import { IconBook, IconCheckCircle, IconEye } from "@/components/Icons";
 import MathText from "@/components/MathText";
-import type { QuizDoc } from "@/types";
+import type { QuizDoc, QuizQuestionAttemptResult } from "@/types";
 
 interface QuizModalProps {
   sessionId?: string;
   quizId?: string;
   studentId?: string;
+  initialViewMode?: "take" | "solution";
   onClose: () => void;
 }
 
@@ -21,6 +23,7 @@ interface QuizResult {
   scorePercent: number;
   passed: boolean;
   perQuestionCorrect: boolean[];
+  attemptNumber?: number;
 }
 
 interface ShuffledOptionEntry {
@@ -37,10 +40,13 @@ const shuffle = <T,>(items: T[]): T[] => {
   return array;
 };
 
-const QuizModal = ({ sessionId, quizId, studentId, onClose }: QuizModalProps) => {
-  const [quiz, setQuiz] = useState<QuizDoc | null>(null);
+const QuizModal = ({ sessionId, quizId, studentId, initialViewMode = "take", onClose }: QuizModalProps) => {
+  const [quiz, setQuiz] = useState<(QuizDoc & { id: string }) | null>(null);
   const [answers, setAnswers] = useState<string[]>([]);
   const [result, setResult] = useState<QuizResult | null>(null);
+  const [showModelSolution, setShowModelSolution] = useState(initialViewMode === "solution");
+  const [solutionOpenCount, setSolutionOpenCount] = useState<number | null>(null);
+  const [isOpeningSolution, setIsOpeningSolution] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -54,13 +60,13 @@ const QuizModal = ({ sessionId, quizId, studentId, onClose }: QuizModalProps) =>
       const db = getFirebaseDb();
 
       try {
-        let foundQuiz: QuizDoc | null = null;
+        let foundQuiz: (QuizDoc & { id: string }) | null = null;
 
         if (quizId) {
           const snap = await getDoc(doc(db, "quizzes", quizId));
           if (snap.exists()) {
             const candidate = snap.data() as QuizDoc;
-            if (candidate.status !== "draft") foundQuiz = candidate;
+            if (candidate.status !== "draft") foundQuiz = { ...candidate, id: snap.id };
           }
         } else if (sessionId) {
           // 1) البحث الآمن في اختبارات الطالب المنشورة ثم مطابقة الجلسة محليًا (متوافق مع قواعد Firestore الأمنية).
@@ -70,7 +76,7 @@ const QuizModal = ({ sessionId, quizId, studentId, onClose }: QuizModalProps) =>
                 query(collection(db, "quizzes"), where("studentIds", "array-contains", studentId)),
               );
               const matchedDoc = studentQuizzesSnap.docs
-                .map((d) => d.data() as QuizDoc)
+                .map((d) => ({ ...(d.data() as QuizDoc), id: d.id }))
                 .find(
                   (q) =>
                     q.status !== "draft" &&
@@ -92,7 +98,7 @@ const QuizModal = ({ sessionId, quizId, studentId, onClose }: QuizModalProps) =>
               );
               if (!legacySnap.empty) {
                 const candidate = legacySnap.docs[0].data() as QuizDoc;
-                if (candidate.status !== "draft") foundQuiz = candidate;
+                if (candidate.status !== "draft") foundQuiz = { ...candidate, id: legacySnap.docs[0].id };
               }
             } catch {
               // تجاهل والسماح برسالة عدم وجود اختبار متاح.
@@ -106,7 +112,9 @@ const QuizModal = ({ sessionId, quizId, studentId, onClose }: QuizModalProps) =>
               );
               if (!bySessionIdsSnap.empty) {
                 const candidate = bySessionIdsSnap.docs[0].data() as QuizDoc;
-                if (candidate.status !== "draft") foundQuiz = candidate;
+                if (candidate.status !== "draft") {
+                  foundQuiz = { ...candidate, id: bySessionIdsSnap.docs[0].id };
+                }
               }
             } catch {
               // لا يوجد اختبار متاح لهذه الجلسة.
@@ -123,6 +131,13 @@ const QuizModal = ({ sessionId, quizId, studentId, onClose }: QuizModalProps) =>
 
         setQuiz(foundQuiz);
         setAnswers(new Array(foundQuiz.questions.length).fill(""));
+
+        if (initialViewMode === "solution" && studentId) {
+          const tracked = await recordQuizSolutionOpen(studentId, foundQuiz.id, foundQuiz.title);
+          if (!isCancelled && tracked) {
+            setSolutionOpenCount(tracked.openCount);
+          }
+        }
       } catch {
         if (!isCancelled) setErrorMessage("تعذر تحميل الاختبار حاليًا. حاول مرة أخرى.");
       } finally {
@@ -134,7 +149,7 @@ const QuizModal = ({ sessionId, quizId, studentId, onClose }: QuizModalProps) =>
     return () => {
       isCancelled = true;
     };
-  }, [sessionId, quizId, studentId]);
+  }, [sessionId, quizId, studentId, initialViewMode]);
 
   const questionOrder = useMemo(() => {
     if (!quiz) return [];
@@ -175,6 +190,39 @@ const QuizModal = ({ sessionId, quizId, studentId, onClose }: QuizModalProps) =>
       const scorePercent = totalPoints > 0 ? Math.round((earnedPoints / totalPoints) * 100) : 0;
       const passed = scorePercent >= (quiz.passThreshold ?? 100);
 
+      const questionResults: QuizQuestionAttemptResult[] = quiz.questions.map((question, index) => ({
+        questionIndex: index,
+        question: question.question,
+        chosenAnswer: answers[index] || "",
+        correctAnswer: question.correctAnswer,
+        isCorrect: perQuestionCorrect[index],
+        points: question.points ?? 1,
+        earnedPoints: perQuestionCorrect[index] ? question.points ?? 1 : 0,
+        ...(question.explanation ? { explanation: question.explanation } : {}),
+      }));
+
+      // توثيق المحاولة الكاملة في مراقب الاختبارات (quizAttempts) دون أي تأثير على جلسات الطالب.
+      let attemptNumber: number | undefined;
+      if (studentId) {
+        try {
+          const recorded = await recordQuizAttempt({
+            studentId,
+            quizId: quiz.id,
+            quizTitle: quiz.title,
+            sessionId,
+            scorePercent,
+            earnedPoints,
+            totalPoints,
+            passed,
+            passThreshold: quiz.passThreshold ?? 100,
+            questionResults,
+          });
+          attemptNumber = recorded.attemptNumber;
+        } catch {
+          // عدم حجب عرض النتيجة للطالب في حال تأخر تحديث القواعد.
+        }
+      }
+
       if (sessionId) {
         const now = Date.now();
         const sessionRef = doc(getFirebaseDb(), "sessions", sessionId);
@@ -187,7 +235,6 @@ const QuizModal = ({ sessionId, quizId, studentId, onClose }: QuizModalProps) =>
               completedAt: now,
             });
           } catch {
-            // بديل احتياطي للتوافق مع القواعد القديمة في حال عدم نشر القواعد الجديدة بعد.
             await updateDoc(sessionRef, { quizPassed: true });
           }
         } else {
@@ -202,7 +249,8 @@ const QuizModal = ({ sessionId, quizId, studentId, onClose }: QuizModalProps) =>
         }
       }
 
-      setResult({ earnedPoints, totalPoints, scorePercent, passed, perQuestionCorrect });
+      setResult({ earnedPoints, totalPoints, scorePercent, passed, perQuestionCorrect, attemptNumber });
+      setShowModelSolution(false);
     } catch {
       setErrorMessage("تعذر حفظ نتيجة الاختبار. حاول مرة أخرى.");
     } finally {
@@ -210,8 +258,22 @@ const QuizModal = ({ sessionId, quizId, studentId, onClose }: QuizModalProps) =>
     }
   };
 
+  const handleOpenModelSolution = async () => {
+    if (!quiz) return;
+    setShowModelSolution(true);
+    if (!studentId) return;
+    setIsOpeningSolution(true);
+    try {
+      const tracked = await recordQuizSolutionOpen(studentId, quiz.id, quiz.title);
+      if (tracked) setSolutionOpenCount(tracked.openCount);
+    } finally {
+      setIsOpeningSolution(false);
+    }
+  };
+
   const handleRetry = () => {
     setResult(null);
+    setShowModelSolution(false);
     setAnswers(quiz ? new Array(quiz.questions.length).fill("") : []);
   };
 
@@ -248,7 +310,7 @@ const QuizModal = ({ sessionId, quizId, studentId, onClose }: QuizModalProps) =>
         {errorMessage && <p className="auth-error">{errorMessage}</p>}
         {isLoading && <p className="empty-state">جارٍ تحميل الاختبار...</p>}
 
-        {quiz && !result && (
+        {quiz && !result && initialViewMode !== "solution" && (
           <>
             <div className="quiz-progress-bar-wrap">
               <div className="quiz-progress-label">
@@ -333,57 +395,190 @@ const QuizModal = ({ sessionId, quizId, studentId, onClose }: QuizModalProps) =>
           </>
         )}
 
-        {result && quiz && (
+        {quiz && (result || initialViewMode === "solution") && (
           <div className="quiz-result">
-            <div className="quiz-result-score-card">
-              <strong>{result.scorePercent}%</strong>
-              <span>
-                حصلت على {result.earnedPoints} من {result.totalPoints} نقطة (المطلوب:{" "}
-                {quiz.passThreshold ?? 100}%)
-              </span>
-            </div>
+            {result && (
+              <>
+                <div className="quiz-result-score-card">
+                  <strong>{result.scorePercent}%</strong>
+                  <span>
+                    حصلت على {result.earnedPoints} من {result.totalPoints} نقطة (المطلوب:{" "}
+                    {quiz.passThreshold ?? 100}%)
+                    {result.attemptNumber ? ` · المحاولة رقم ${result.attemptNumber}` : ""}
+                  </span>
+                </div>
 
-            {result.passed ? (
-              <p className="form-feedback">
-                <IconCheckCircle size={15} /> أحسنت! لقد اجتزت الاختبار بنجاح وتم توثيق إنجازك.
-              </p>
-            ) : (
-              <p className="auth-error">
-                لم تصل بعد إلى نسبة النجاح المطلوبة. راجع ملاحظات الأسئلة أدناه وأعد المحاولة.
-              </p>
+                {result.passed ? (
+                  <p className="form-feedback">
+                    <IconCheckCircle size={15} /> أحسنت! لقد اجتزت الاختبار بنجاح وتم توثيق المحاولة في ملفك.
+                  </p>
+                ) : (
+                  <p className="auth-error">
+                    لم تصل بعد إلى نسبة النجاح المطلوبة. راجع الأسئلة التي أخطأت بها أدناه أو افتح الحل النموذجي ثم أعد المحاولة.
+                  </p>
+                )}
+              </>
             )}
 
-            <div className="quiz-review-list">
-              {questionOrder.map((originalIndex, displayIndex) => {
-                const question = quiz.questions[originalIndex];
-                const isCorrect = result.perQuestionCorrect[originalIndex];
-                return (
-                  <div
-                    key={originalIndex}
-                    className={
-                      isCorrect
-                        ? "quiz-review-item quiz-review-item--correct"
-                        : "quiz-review-item quiz-review-item--wrong"
-                    }
-                  >
-                    <div className="list-row">
-                      <span>
-                        <strong>سؤال {displayIndex + 1}:</strong>{" "}
-                        <MathText content={question.question} />
-                      </span>
-                      <span className={isCorrect ? "status-pill badge-pass" : "status-pill badge-draft"}>
-                        {isCorrect ? "إجابة صحيحة" : "بحاجة لمراجعة"}
-                      </span>
-                    </div>
+            {!showModelSolution && result && (
+              <>
+                <div className="quiz-review-list">
+                  {questionOrder.map((originalIndex, displayIndex) => {
+                    const question = quiz.questions[originalIndex];
+                    const isCorrect = result.perQuestionCorrect[originalIndex];
+                    return (
+                      <div
+                        key={originalIndex}
+                        className={
+                          isCorrect
+                            ? "quiz-review-item quiz-review-item--correct"
+                            : "quiz-review-item quiz-review-item--wrong"
+                        }
+                      >
+                        <div className="list-row">
+                          <span>
+                            <strong>سؤال {displayIndex + 1}:</strong>{" "}
+                            <MathText content={question.question} />
+                          </span>
+                          <span className={isCorrect ? "status-pill badge-pass" : "status-pill badge-draft"}>
+                            {isCorrect ? "إجابة صحيحة" : "أخطأت في هذا السؤال"}
+                          </span>
+                        </div>
+                        {!isCorrect && answers[originalIndex] && (
+                          <div className="quiz-review-sub">
+                            <span>إجابتك: </span>
+                            <MathText content={answers[originalIndex]} />
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="model-solution-cta">
+                  <div>
+                    <strong>هل ترغب في مراجعة الحل النموذجي الكامل؟</strong>
+                    <span>يُوثّق فتح الحل النموذجي تلقائيًا لدى المعلّم لمتابعة تقدّمك.</span>
                   </div>
-                );
-              })}
-            </div>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    disabled={isOpeningSolution}
+                    onClick={() => void handleOpenModelSolution()}
+                  >
+                    <IconBook size={15} />
+                    <span>{isOpeningSolution ? "جارٍ الفتح..." : "عرض الحل النموذجي"}</span>
+                  </button>
+                </div>
+              </>
+            )}
+
+            {showModelSolution && (
+              <div className="model-solution-panel">
+                <div className="model-solution-header">
+                  <div>
+                    <h3>
+                      <IconBook size={16} /> الحل النموذجي للاختبار
+                    </h3>
+                    {solutionOpenCount !== null && (
+                      <span className="status-pill badge-watched">
+                        <IconEye size={12} />
+                        <span>تم توثيق الفتح (عدد مرات الفتح: {solutionOpenCount})</span>
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {quiz.modelSolution && (
+                  <div className="model-solution-general">
+                    <strong>ملاحظة الحل النموذجي:</strong>
+                    <MathText content={quiz.modelSolution} />
+                  </div>
+                )}
+
+                <div className="quiz-review-list">
+                  {questionOrder.map((originalIndex, displayIndex) => {
+                    const question = quiz.questions[originalIndex];
+                    const chosen = result ? answers[originalIndex] : "";
+                    const isCorrect = result ? result.perQuestionCorrect[originalIndex] : null;
+                    const correctOptIdx = question.options.findIndex((o) => o === question.correctAnswer);
+                    const correctMedia =
+                      correctOptIdx >= 0 ? question.optionMedia?.[String(correctOptIdx)] ?? [] : [];
+
+                    return (
+                      <div
+                        key={originalIndex}
+                        className={
+                          isCorrect === true
+                            ? "quiz-review-item quiz-review-item--correct"
+                            : isCorrect === false
+                              ? "quiz-review-item quiz-review-item--wrong"
+                              : "quiz-review-item"
+                        }
+                      >
+                        <div className="list-row">
+                          <span>
+                            <strong>سؤال {displayIndex + 1}:</strong>{" "}
+                            <MathText content={question.question} />
+                          </span>
+                          {isCorrect !== null && (
+                            <span className={isCorrect ? "status-pill badge-pass" : "status-pill badge-draft"}>
+                              {isCorrect ? "صحيحة" : "خاطئة"}
+                            </span>
+                          )}
+                        </div>
+
+                        {(question.questionMedia ?? []).map((media, mIdx) => (
+                          <img
+                            key={`${media.url}-${mIdx}`}
+                            src={normalizeDriveImageUrl(media.url)}
+                            alt="شكل السؤال"
+                            className="quiz-media"
+                            style={{ maxHeight: 200 }}
+                          />
+                        ))}
+
+                        {isCorrect === false && chosen && (
+                          <div className="model-solution-answer model-solution-answer--wrong">
+                            <strong>إجابتك:</strong> <MathText content={chosen} />
+                          </div>
+                        )}
+
+                        <div className="model-solution-answer model-solution-answer--correct">
+                          <strong>الإجابة النموذجية الصحيحة:</strong>{" "}
+                          <MathText content={question.correctAnswer} />
+                          {correctMedia.map((media, mIdx) => (
+                            <img
+                              key={`${media.url}-${mIdx}`}
+                              src={normalizeDriveImageUrl(media.url)}
+                              alt="الشكل الصحيح"
+                              className="quiz-option-media"
+                            />
+                          ))}
+                        </div>
+
+                        {question.explanation && (
+                          <div className="model-solution-explanation">
+                            <strong>خطوات الحل النموذجي:</strong>{" "}
+                            <MathText content={question.explanation} />
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             <div className="form-actions-row">
-              {!result.passed && (
+              {result && !result.passed && (
                 <button type="button" className="primary-button" onClick={handleRetry}>
                   إعادة المحاولة
+                </button>
+              )}
+              {initialViewMode === "solution" && (
+                <button type="button" className="primary-button" onClick={handleRetry}>
+                  إجراء محاولة جديدة
                 </button>
               )}
               <button type="button" className="btn-secondary" onClick={onClose}>

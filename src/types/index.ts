@@ -143,6 +143,8 @@ export interface QuizQuestion {
   questionMedia?: QuizMedia[];
   optionMedia?: Record<string, QuizMedia[]>;
   points?: number;
+  // الحل النموذجي / خطوات الحل التفصيلية للسؤال (تظهر للطالب فقط بعد إنهاء الاختبار).
+  explanation?: string;
 }
 
 export interface QuizDoc {
@@ -160,6 +162,8 @@ export interface QuizDoc {
   draftStudentIds?: string[];
   title?: string;
   description?: string;
+  // ملاحظات أو ملخص الحل النموذجي العام للاختبار (اختياري).
+  modelSolution?: string;
   gradeLevel?: string;
   type?: "daily" | "comprehensive";
   curriculum?: {
@@ -178,6 +182,45 @@ export interface QuizDoc {
   // مسودة غير منشورة (لا يراها الطلاب إطلاقًا) مقابل منشورة؛ الاختبارات القديمة بلا هذا الحقل
   // تُعامل كمنشورة تلقائيًا حفاظًا على التوافق.
   status?: "draft" | "published";
+}
+
+export interface QuizQuestionAttemptResult {
+  questionIndex: number;
+  question: string;
+  chosenAnswer: string;
+  correctAnswer: string;
+  isCorrect: boolean;
+  points: number;
+  earnedPoints: number;
+  explanation?: string;
+}
+
+export interface QuizAttemptDoc {
+  id?: string;
+  studentId: string;
+  quizId: string;
+  quizTitle?: string;
+  sessionId?: string;
+  attemptNumber: number;
+  scorePercent: number;
+  earnedPoints: number;
+  totalPoints: number;
+  passed: boolean;
+  passThreshold?: number;
+  wrongQuestionIndices: number[];
+  questionResults: QuizQuestionAttemptResult[];
+  submittedAt: number;
+}
+
+export interface QuizSolutionViewDoc {
+  id?: string;
+  studentId: string;
+  quizId: string;
+  quizTitle?: string;
+  openCount: number;
+  firstOpenedAt: number;
+  lastOpenedAt: number;
+  openedTimestamps: number[];
 }
 
 export interface NoteDoc {

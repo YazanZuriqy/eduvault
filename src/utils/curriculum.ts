@@ -493,6 +493,7 @@ export const getUnitSortRank = (
 export interface NormalizedImportedQuiz {
   title: string;
   description?: string;
+  modelSolution?: string;
   gradeLevel?: string;
   type: "daily" | "comprehensive";
   curriculum?: {
@@ -583,11 +584,14 @@ const normalizeSingleQuiz = (raw: unknown, idx: number): { quiz?: NormalizedImpo
       if (Object.keys(cleanedMap).length > 0) optionMedia = cleanedMap;
     }
 
+    const explanation = typeof q.explanation === "string" && q.explanation.trim() ? q.explanation.trim() : undefined;
+
     questions.push({
       question: prompt,
       options,
       correctAnswer,
       points,
+      ...(explanation ? { explanation } : {}),
       ...(questionMedia ? { questionMedia } : {}),
       ...(optionMedia ? { optionMedia } : {}),
     });
@@ -617,6 +621,9 @@ const normalizeSingleQuiz = (raw: unknown, idx: number): { quiz?: NormalizedImpo
     quiz: {
       title,
       ...(typeof obj.description === "string" && obj.description.trim() ? { description: obj.description.trim() } : {}),
+      ...(typeof obj.modelSolution === "string" && obj.modelSolution.trim()
+        ? { modelSolution: obj.modelSolution.trim() }
+        : {}),
       ...(typeof obj.gradeLevel === "string" && obj.gradeLevel.trim() ? { gradeLevel: obj.gradeLevel.trim() } : {}),
       type: obj.type === "comprehensive" ? "comprehensive" : "daily",
       ...(curriculum ? { curriculum } : {}),
@@ -658,6 +665,7 @@ export const serializeQuizForExport = (quiz: Partial<QuizDoc>) => ({
   schemaVersion: 1,
   title: quiz.title ?? "اختبار EduVault",
   description: quiz.description ?? "",
+  ...(quiz.modelSolution?.trim() ? { modelSolution: quiz.modelSolution.trim() } : {}),
   gradeLevel: quiz.gradeLevel ?? "",
   type: quiz.type ?? "daily",
   curriculum: quiz.curriculum ?? {
@@ -674,6 +682,7 @@ export const serializeQuizForExport = (quiz: Partial<QuizDoc>) => ({
     options: q.options,
     correctAnswer: q.correctAnswer,
     points: q.points ?? 1,
+    ...(q.explanation?.trim() ? { explanation: q.explanation.trim() } : {}),
     ...(q.questionMedia?.length ? { questionMedia: q.questionMedia } : {}),
     ...(q.optionMedia && Object.keys(q.optionMedia).length > 0 ? { optionMedia: q.optionMedia } : {}),
   })),

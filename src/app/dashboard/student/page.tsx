@@ -15,7 +15,14 @@ import {
   formatSessionDate,
   getSessionTimestamp,
 } from "@/utils/dates";
-import { buildQuizSessionSet, computeStudentProgress, getSessionVisualStatus } from "@/utils/progress";
+import {
+  buildQuizSessionSet,
+  computeQuizAnalyticsSummary,
+  computeStudentProgress,
+  getSessionVisualStatus,
+  type QuizAttemptWithId,
+  type QuizSolutionViewWithId,
+} from "@/utils/progress";
 import {
   FOUNDATION_LABEL,
   UNCLASSIFIED_LABEL,
@@ -42,8 +49,16 @@ import {
 } from "@/components/Icons";
 import SessionDetailPanel from "@/components/SessionDetailPanel";
 import DriveFolderExplorer from "@/components/DriveFolderExplorer";
+import QuizAnalyticsReport from "@/components/QuizAnalyticsReport";
 import QuizModal from "@/components/QuizModal";
-import type { CurriculumTemplateDoc, GroupDoc, QuizDoc, SessionDoc } from "@/types";
+import type {
+  CurriculumTemplateDoc,
+  GroupDoc,
+  QuizAttemptDoc,
+  QuizDoc,
+  QuizSolutionViewDoc,
+  SessionDoc,
+} from "@/types";
 
 type SessionWithId = SessionDoc & { id: string };
 type QuizWithId = QuizDoc & { id: string };
@@ -127,10 +142,17 @@ const StudentDashboardPage = () => {
   const { firebaseUser, userDoc, isLoading } = useAuthUser();
   const [sessions, setSessions] = useState<SessionWithId[]>([]);
   const [quizzes, setQuizzes] = useState<QuizWithId[]>([]);
+  const [quizAttempts, setQuizAttempts] = useState<QuizAttemptWithId[]>([]);
+  const [solutionViews, setSolutionViews] = useState<QuizSolutionViewWithId[]>([]);
   const [myGroups, setMyGroups] = useState<GroupWithId[]>([]);
   const [savedTemplates, setSavedTemplates] = useState<CurriculumTemplateWithId[]>([]);
   const [expandedSessionId, setExpandedSessionId] = useState<string | null>(null);
-  const [activeQuizModal, setActiveQuizModal] = useState<{ quizId: string; sessionId?: string } | null>(null);
+  const [activeQuizModal, setActiveQuizModal] = useState<{
+    quizId: string;
+    sessionId?: string;
+    initialViewMode?: "take" | "solution";
+  } | null>(null);
+  const [quizSectionTab, setQuizSectionTab] = useState<"list" | "analytics">("list");
   const [viewMode, setViewMode] = useState<ViewMode>("curriculum");
   const [timelineOrder, setTimelineOrder] = useState<"desc" | "asc">("desc");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
@@ -211,11 +233,37 @@ const StudentDashboardPage = () => {
       },
     );
 
+    const unsubscribeAttempts = onSnapshot(
+      query(collection(db, "quizAttempts"), where("studentId", "==", userDoc.uid)),
+      (snapshot) => {
+        setQuizAttempts(
+          snapshot.docs.map((entry) => ({ ...(entry.data() as QuizAttemptDoc), id: entry.id })),
+        );
+      },
+      () => {
+        setQuizAttempts([]);
+      },
+    );
+
+    const unsubscribeSolutionViews = onSnapshot(
+      query(collection(db, "quizSolutionViews"), where("studentId", "==", userDoc.uid)),
+      (snapshot) => {
+        setSolutionViews(
+          snapshot.docs.map((entry) => ({ ...(entry.data() as QuizSolutionViewDoc), id: entry.id })),
+        );
+      },
+      () => {
+        setSolutionViews([]);
+      },
+    );
+
     return () => {
       unsubscribeSessions();
       unsubscribeQuizzes();
       unsubscribeGroups();
       unsubscribeTemplates();
+      unsubscribeAttempts();
+      unsubscribeSolutionViews();
     };
   }, [userDoc]);
 
@@ -244,6 +292,10 @@ const StudentDashboardPage = () => {
 
   const quizSessionIds = useMemo(() => buildQuizSessionSet(quizzes), [quizzes]);
   const progressStats = useMemo(() => computeStudentProgress(sessions, quizzes), [sessions, quizzes]);
+  const quizStats = useMemo(
+    () => computeQuizAnalyticsSummary(quizzes, quizAttempts, solutionViews),
+    [quizzes, quizAttempts, solutionViews],
+  );
 
   const filteredSessions = useMemo(() => {
     const needle = searchTerm.trim().toLowerCase();
@@ -305,6 +357,7 @@ const StudentDashboardPage = () => {
   }
 
   const strokeDashoffset = CIRCLE_C - (CIRCLE_C * progressStats.progressPct) / 100;
+  const quizStrokeDashoffset = CIRCLE_C - (CIRCLE_C * quizStats.quizProgressPct) / 100;
 
   const recentThreshold = Date.now() - 7 * 24 * 60 * 60 * 1000;
   const notifications = [
@@ -493,56 +546,81 @@ const StudentDashboardPage = () => {
 
         <section className="student-hero-banner" aria-label="ملخص التقدّم">
           <div className="student-hero-inner">
-            <div className="student-progress-ring-wrap">
-              <svg width="128" height="128" viewBox="0 0 128 128" className="student-progress-svg" aria-hidden="true">
-                <circle cx="64" cy="64" r={CIRCLE_R} fill="none" stroke="rgba(255,255,255,0.12)" strokeWidth="10" />
-                <circle
-                  cx="64"
-                  cy="64"
-                  r={CIRCLE_R}
-                  fill="none"
-                  stroke="#d4ef58"
-                  strokeWidth="10"
-                  strokeLinecap="round"
-                  strokeDasharray={CIRCLE_C}
-                  strokeDashoffset={strokeDashoffset}
-                  transform="rotate(-90 64 64)"
-                  style={{ transition: "stroke-dashoffset 850ms cubic-bezier(0.22, 1, 0.36, 1)" }}
-                />
-              </svg>
-              <div className="student-progress-pct-label">
-                <span className="student-progress-pct">{progressStats.progressPct}%</span>
-                <span className="student-progress-pct-sub">إنجاز</span>
+            <div className="student-dual-rings">
+              <div className="student-progress-ring-wrap">
+                <svg width="128" height="128" viewBox="0 0 128 128" className="student-progress-svg" aria-hidden="true">
+                  <circle cx="64" cy="64" r={CIRCLE_R} fill="none" stroke="rgba(255,255,255,0.12)" strokeWidth="10" />
+                  <circle
+                    cx="64"
+                    cy="64"
+                    r={CIRCLE_R}
+                    fill="none"
+                    stroke="#d4ef58"
+                    strokeWidth="10"
+                    strokeLinecap="round"
+                    strokeDasharray={CIRCLE_C}
+                    strokeDashoffset={strokeDashoffset}
+                    transform="rotate(-90 64 64)"
+                    style={{ transition: "stroke-dashoffset 850ms cubic-bezier(0.22, 1, 0.36, 1)" }}
+                  />
+                </svg>
+                <div className="student-progress-pct-label">
+                  <span className="student-progress-pct">{progressStats.progressPct}%</span>
+                  <span className="student-progress-pct-sub">إنجاز الحصص</span>
+                </div>
+              </div>
+
+              <div className="student-progress-ring-wrap">
+                <svg width="128" height="128" viewBox="0 0 128 128" className="student-progress-svg" aria-hidden="true">
+                  <circle cx="64" cy="64" r={CIRCLE_R} fill="none" stroke="rgba(255,255,255,0.12)" strokeWidth="10" />
+                  <circle
+                    cx="64"
+                    cy="64"
+                    r={CIRCLE_R}
+                    fill="none"
+                    stroke="#38bdf8"
+                    strokeWidth="10"
+                    strokeLinecap="round"
+                    strokeDasharray={CIRCLE_C}
+                    strokeDashoffset={quizStrokeDashoffset}
+                    transform="rotate(-90 64 64)"
+                    style={{ transition: "stroke-dashoffset 850ms cubic-bezier(0.22, 1, 0.36, 1)" }}
+                  />
+                </svg>
+                <div className="student-progress-pct-label">
+                  <span className="student-progress-pct">{quizStats.quizProgressPct}%</span>
+                  <span className="student-progress-pct-sub">إنجاز الاختبارات</span>
+                </div>
               </div>
             </div>
 
             <div className="student-hero-content">
               <h2 className="student-hero-title">مسار إنجازك الدراسي</h2>
               <p className="student-hero-sub">
-                تُحسب نسبة الإنجاز تلقائيًا بناءً على مشاهدتك للحصص واجتيازك للاختبارات المرتبطة بها.
+                مؤشر منفصل لمتابعة إنجازك في الحصص المسجلة ومؤشر مستقل لمتابعة أدائك في الاختبارات.
               </p>
               <div className="student-stat-grid">
                 <div className="student-stat-cell">
-                  <strong>{progressStats.totalSessions}</strong>
-                  <span>إجمالي الحصص</span>
+                  <strong>{progressStats.completedCount} / {progressStats.totalSessions}</strong>
+                  <span>حصص مكتملة ({progressStats.progressPct}%)</span>
                 </div>
                 <div className="student-stat-cell">
-                  <strong>{progressStats.watchedCount}</strong>
-                  <span>تمت مشاهدتها ({progressStats.watchPct}%)</span>
+                  <strong>{quizStats.passedQuizzesCount} / {quizStats.totalQuizzes}</strong>
+                  <span>اختبارات مجتازة ({quizStats.quizProgressPct}%)</span>
                 </div>
                 <div className="student-stat-cell">
-                  <strong>{progressStats.completedCount}</strong>
-                  <span>حصص مكتملة</span>
+                  <strong>{quizStats.totalAttempts}</strong>
+                  <span>إجمالي محاولات الاختبارات</span>
                 </div>
                 <div className="student-stat-cell student-stat-cell--accent">
                   <strong>
-                    {progressStats.averageQuizScore !== null
-                      ? `${progressStats.averageQuizScore}%`
-                      : progressStats.quizPassedCount}
+                    {quizStats.averageBestScore !== null
+                      ? `${quizStats.averageBestScore}%`
+                      : progressStats.averageQuizScore !== null
+                        ? `${progressStats.averageQuizScore}%`
+                        : "—"}
                   </strong>
-                  <span>
-                    {progressStats.averageQuizScore !== null ? "متوسط درجات الاختبارات" : "اختبارات مجتازة"}
-                  </span>
+                  <span>متوسط علامات الاختبارات</span>
                 </div>
               </div>
             </div>
@@ -756,59 +834,143 @@ const StudentDashboardPage = () => {
             )}
           </article>
 
-          {quizzes.length > 0 && (
+          {(quizzes.length > 0 || quizAttempts.length > 0) && (
             <article className="panel panel-wide">
               <div className="panel-header">
                 <div>
-                  <h2>الاختبارات المكلّف بها ({quizzes.length})</h2>
-                  <p className="panel-subtitle">اختباراتك اليومية والشاملة المتاحة لك مباشرة.</p>
+                  <h2>الاختبارات وتقرير الأداء الإحصائي ({quizzes.length})</h2>
+                  <p className="panel-subtitle">
+                    ابدأ اختباراتك، أو استعرض تقريرك الإحصائي المفصل وأخطاءك والحلول النموذجية بعد الإتمام.
+                  </p>
+                </div>
+                <div className="segmented-control" role="tablist" aria-label="عرض الاختبارات">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={quizSectionTab === "list"}
+                    className={quizSectionTab === "list" ? "segmented-btn active" : "segmented-btn"}
+                    onClick={() => setQuizSectionTab("list")}
+                  >
+                    <IconQuiz size={14} />
+                    <span>قائمة الاختبارات ({quizzes.length})</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={quizSectionTab === "analytics"}
+                    className={quizSectionTab === "analytics" ? "segmented-btn active" : "segmented-btn"}
+                    onClick={() => setQuizSectionTab("analytics")}
+                  >
+                    <IconAward size={14} />
+                    <span>تقريري الإحصائي ومراجعة الأخطاء</span>
+                  </button>
                 </div>
               </div>
-              <ul className="session-list">
-                {quizzes.map((quiz) => {
-                  const linkedSessionId =
-                    quiz.studentSessionMap?.[userDoc.uid] ??
-                    quiz.sessionIds?.find((id) => sessions.some((s) => s.id === id)) ??
-                    (quiz.sessionId && sessions.some((s) => s.id === quiz.sessionId) ? quiz.sessionId : undefined);
-                  const linkedSession = linkedSessionId
-                    ? sessions.find((s) => s.id === linkedSessionId)
-                    : undefined;
 
-                  return (
-                    <li key={quiz.id} className="list-row">
-                      <div className="list-row-info">
-                        <span className="session-title">{quiz.title || "اختبار تفاعلي"}</span>
-                        <span className="status-pill badge-watched">
-                          <IconQuiz size={13} />
-                          <span>{quiz.type === "comprehensive" ? "اختبار شامل" : "اختبار يومي"}</span>
-                        </span>
-                        <span className="student-email">
-                          {quiz.questions.length} سؤال · النجاح من {quiz.passThreshold ?? 100}%
-                        </span>
-                        {linkedSession && (
-                          <span className="breadcrumb-chip">مرتبط بحصة: {linkedSession.videoTitle}</span>
-                        )}
-                        {quiz.createdAt && (
-                          <span className="date-chip">
-                            <IconCalendar size={12} />
-                            <span>{formatArabicDate(quiz.createdAt)}</span>
+              {quizSectionTab === "analytics" ? (
+                <QuizAnalyticsReport
+                  assignedQuizzes={quizzes}
+                  attempts={quizAttempts}
+                  solutionViews={solutionViews}
+                  viewerRole="student"
+                  onTakeQuiz={(qId) => {
+                    const found = quizzes.find((q) => q.id === qId);
+                    const linkedSessionId =
+                      found?.studentSessionMap?.[userDoc.uid] ??
+                      found?.sessionIds?.find((id) => sessions.some((s) => s.id === id)) ??
+                      (found?.sessionId && sessions.some((s) => s.id === found.sessionId)
+                        ? found.sessionId
+                        : undefined);
+                    setActiveQuizModal({ quizId: qId, sessionId: linkedSessionId, initialViewMode: "take" });
+                  }}
+                  onOpenModelSolution={(qId) => {
+                    setActiveQuizModal({ quizId: qId, initialViewMode: "solution" });
+                  }}
+                />
+              ) : (
+                <ul className="session-list">
+                  {quizzes.map((quiz) => {
+                    const linkedSessionId =
+                      quiz.studentSessionMap?.[userDoc.uid] ??
+                      quiz.sessionIds?.find((id) => sessions.some((s) => s.id === id)) ??
+                      (quiz.sessionId && sessions.some((s) => s.id === quiz.sessionId) ? quiz.sessionId : undefined);
+                    const linkedSession = linkedSessionId
+                      ? sessions.find((s) => s.id === linkedSessionId)
+                      : undefined;
+                    const qMonitor = quizStats.perQuiz.find((p) => p.quizId === quiz.id);
+                    const hasFinishedAttempt = Boolean((qMonitor?.attemptsCount ?? 0) > 0 || linkedSession?.quizPassed);
+
+                    return (
+                      <li key={quiz.id} className="list-row">
+                        <div className="list-row-info">
+                          <span className="session-title">{quiz.title || "اختبار تفاعلي"}</span>
+                          <span
+                            className={
+                              qMonitor?.passed || linkedSession?.quizPassed
+                                ? "status-pill badge-pass"
+                                : "status-pill badge-watched"
+                            }
+                          >
+                            <IconQuiz size={13} />
+                            <span>
+                              {qMonitor?.passed
+                                ? `مجتاز (${qMonitor.bestScore}%)`
+                                : quiz.type === "comprehensive"
+                                  ? "اختبار شامل"
+                                  : "اختبار يومي"}
+                            </span>
                           </span>
-                        )}
-                      </div>
-                      <div className="list-row-actions">
-                        <button
-                          type="button"
-                          className="primary-button btn-sm"
-                          onClick={() => setActiveQuizModal({ quizId: quiz.id, sessionId: linkedSessionId })}
-                        >
-                          <IconQuiz size={14} />
-                          <span>{linkedSession?.quizPassed ? "مراجعة / إعادة الاختبار" : "بدء الاختبار"}</span>
-                        </button>
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
+                          <span className="student-email">
+                            {quiz.questions.length} سؤال · النجاح من {quiz.passThreshold ?? 100}%
+                            {qMonitor && qMonitor.attemptsCount > 0 ? ` · ${qMonitor.attemptsCount} محاولات` : ""}
+                          </span>
+                          {linkedSession && (
+                            <span className="breadcrumb-chip">مرتبط بحصة: {linkedSession.videoTitle}</span>
+                          )}
+                          {quiz.createdAt && (
+                            <span className="date-chip">
+                              <IconCalendar size={12} />
+                              <span>{formatArabicDate(quiz.createdAt)}</span>
+                            </span>
+                          )}
+                        </div>
+                        <div className="list-row-actions">
+                          {hasFinishedAttempt && (
+                            <button
+                              type="button"
+                              className="btn-secondary btn-sm"
+                              onClick={() =>
+                                setActiveQuizModal({
+                                  quizId: quiz.id,
+                                  sessionId: linkedSessionId,
+                                  initialViewMode: "solution",
+                                })
+                              }
+                            >
+                              <IconBook size={13} />
+                              <span>الحل النموذجي</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="primary-button btn-sm"
+                            onClick={() =>
+                              setActiveQuizModal({
+                                quizId: quiz.id,
+                                sessionId: linkedSessionId,
+                                initialViewMode: "take",
+                              })
+                            }
+                          >
+                            <IconQuiz size={14} />
+                            <span>{hasFinishedAttempt ? "إعادة المحاولة" : "بدء الاختبار"}</span>
+                          </button>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
             </article>
           )}
 
@@ -831,6 +993,7 @@ const StudentDashboardPage = () => {
           quizId={activeQuizModal.quizId}
           sessionId={activeQuizModal.sessionId}
           studentId={userDoc.uid}
+          initialViewMode={activeQuizModal.initialViewMode ?? "take"}
           onClose={() => setActiveQuizModal(null)}
         />
       )}

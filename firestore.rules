@@ -30,6 +30,32 @@ rules_version = '2';
 //   - term2Units: list (required, max 50 items)
 //   - createdAt: number | timestamp (optional, immutable on update if set)
 //   - updatedAt: number | timestamp (optional)
+//
+// Collection: quizAttempts/{attemptId}
+//   - studentId: string (required, 1..128 chars, matches ^[a-zA-Z0-9_-]{1,128}$)
+//   - quizId: string (required, 1..128 chars)
+//   - quizTitle: string (optional, max 300 chars)
+//   - sessionId: string (optional, max 128 chars)
+//   - attemptNumber: int (required, 1..1000)
+//   - scorePercent: number (required, 0..100)
+//   - earnedPoints: number (required, 0..10000)
+//   - totalPoints: number (required, 0..10000)
+//   - passed: bool (required)
+//   - passThreshold: number (optional, 0..100)
+//   - wrongQuestionIndices: list (required, max 200 items)
+//   - questionResults: list (required, max 200 items)
+//   - submittedAt: number (required, 0..9999999999999)
+//   - Strictly immutable after creation (append-only; delete restricted to teachers)
+//
+// Collection: quizSolutionViews/{viewId}
+//   Document ID: ${studentId}_${quizId}
+//   - studentId: string (required, 1..128 chars, matches ^[a-zA-Z0-9_-]{1,128}$, immutable)
+//   - quizId: string (required, 1..128 chars, immutable)
+//   - quizTitle: string (optional, max 300 chars)
+//   - openCount: int (required, 1..5000; must be 1 on create and +1 on update)
+//   - firstOpenedAt: number (required, 0..9999999999999, immutable)
+//   - lastOpenedAt: number (required, 0..9999999999999, monotonic non-decreasing)
+//   - openedTimestamps: list (required, max 50 items)
 // ===============================================================
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -143,6 +169,67 @@ service cloud.firestore {
         request.query.limit > 0 &&
         request.query.limit <= 500;
     }
+    // التحقق من بنية سجل محاولة اختبار غير قابل للتعديل (quizAttempts).
+    function isValidQuizAttempt(data) {
+      return data.keys().hasOnly([
+          'studentId', 'quizId', 'quizTitle', 'sessionId', 'attemptNumber',
+          'scorePercent', 'earnedPoints', 'totalPoints', 'passed', 'passThreshold',
+          'wrongQuestionIndices', 'questionResults', 'submittedAt'
+        ]) &&
+        data.keys().hasAll([
+          'studentId', 'quizId', 'attemptNumber', 'scorePercent', 'earnedPoints',
+          'totalPoints', 'passed', 'wrongQuestionIndices', 'questionResults', 'submittedAt'
+        ]) &&
+        data.studentId is string &&
+        data.studentId.size() >= 1 && data.studentId.size() <= 128 &&
+        data.studentId.matches('^[a-zA-Z0-9_-]{1,128}$') &&
+        data.quizId is string &&
+        data.quizId.size() >= 1 && data.quizId.size() <= 128 &&
+        (!('quizTitle' in data) || (data.quizTitle is string && data.quizTitle.size() <= 300)) &&
+        (!('sessionId' in data) || (data.sessionId is string && data.sessionId.size() <= 128)) &&
+        data.attemptNumber is int &&
+        data.attemptNumber >= 1 && data.attemptNumber <= 1000 &&
+        data.scorePercent is number &&
+        data.scorePercent >= 0 && data.scorePercent <= 100 &&
+        data.earnedPoints is number &&
+        data.earnedPoints >= 0 && data.earnedPoints <= 10000 &&
+        data.totalPoints is number &&
+        data.totalPoints >= 0 && data.totalPoints <= 10000 &&
+        data.passed is bool &&
+        (!('passThreshold' in data) || (
+          data.passThreshold is number &&
+          data.passThreshold >= 0 && data.passThreshold <= 100
+        )) &&
+        data.wrongQuestionIndices is list && data.wrongQuestionIndices.size() <= 200 &&
+        data.questionResults is list && data.questionResults.size() <= 200 &&
+        data.submittedAt is number &&
+        data.submittedAt >= 0 && data.submittedAt <= 9999999999999;
+    }
+    // التحقق من بنية سجل فتح الحل النموذجي للاختبار (quizSolutionViews — يُستدعى في الإنشاء والتعديل معًا).
+    function isValidQuizSolutionView(data) {
+      return data.keys().hasOnly([
+          'studentId', 'quizId', 'quizTitle', 'openCount',
+          'firstOpenedAt', 'lastOpenedAt', 'openedTimestamps'
+        ]) &&
+        data.keys().hasAll([
+          'studentId', 'quizId', 'openCount',
+          'firstOpenedAt', 'lastOpenedAt', 'openedTimestamps'
+        ]) &&
+        data.studentId is string &&
+        data.studentId.size() >= 1 && data.studentId.size() <= 128 &&
+        data.studentId.matches('^[a-zA-Z0-9_-]{1,128}$') &&
+        data.quizId is string &&
+        data.quizId.size() >= 1 && data.quizId.size() <= 128 &&
+        (!('quizTitle' in data) || (data.quizTitle is string && data.quizTitle.size() <= 300)) &&
+        data.openCount is int &&
+        data.openCount >= 1 && data.openCount <= 5000 &&
+        data.firstOpenedAt is number &&
+        data.firstOpenedAt >= 0 && data.firstOpenedAt <= 9999999999999 &&
+        data.lastOpenedAt is number &&
+        data.lastOpenedAt >= 0 && data.lastOpenedAt <= 9999999999999 &&
+        data.lastOpenedAt >= data.firstOpenedAt &&
+        data.openedTimestamps is list && data.openedTimestamps.size() <= 50;
+    }
 
     match /users/{userId} {
       // القراءة المباشرة لمستند واحد (get) محصورة بصاحب الحساب أو المعلّم فقط (لا قراءة مباشرة بلا مصادقة).
@@ -252,6 +339,52 @@ service cloud.firestore {
       allow update: if isTeacher() &&
         isValidCurriculumTemplate(request.resource.data) &&
         (!('createdAt' in resource.data) || ('createdAt' in request.resource.data && request.resource.data.createdAt == resource.data.createdAt));
+      allow delete: if isTeacher();
+    }
+    match /quizAttempts/{attemptId} {
+      // القراءة المباشرة محصورة بالطالب صاحب المحاولة أو المعلّم.
+      allow get: if request.auth != null && (
+        (resource != null && request.auth.uid == resource.data.studentId) ||
+        isTeacher()
+      );
+      // السرد والاستعلام: للطالب صاحب المحاولات أو المعلّم، أو بوابة ولي الأمر المقيدة بـ studentId + limit(<=500).
+      allow list: if (request.auth != null && (request.auth.uid == resource.data.studentId || isTeacher())) ||
+        isParentSessionsListQuery();
+      // سجل محاولات للإلحاق فقط: ينشئه الطالب لنفسه فقط مع التحقق الكامل من البنية والحدود.
+      allow create: if request.auth != null &&
+        request.auth.uid == request.resource.data.studentId &&
+        isValidQuizAttempt(request.resource.data);
+      // ممنوع التعديل نهائيًا لضمان عدم تلاعب الطالب بدرجات أو سجل محاولاته السابقة.
+      allow update: if false;
+      allow delete: if isTeacher();
+    }
+    match /quizSolutionViews/{viewId} {
+      // القراءة المباشرة للطالب صاحب السجل أو المعلّم (مع السماح بقراءة مستند غير موجود ضمن نطاق ${uid}_ قبل أول فتح).
+      allow get: if request.auth != null && (
+        (resource != null && request.auth.uid == resource.data.studentId) ||
+        (resource == null &&
+          viewId.size() > request.auth.uid.size() + 1 &&
+          viewId[0:request.auth.uid.size() + 1] == (request.auth.uid + '_')) ||
+        isTeacher()
+      );
+      // السرد والاستعلام: للطالب أو المعلّم، أو بوابة ولي الأمر المقيدة بـ studentId + limit(<=500).
+      allow list: if (request.auth != null && (request.auth.uid == resource.data.studentId || isTeacher())) ||
+        isParentSessionsListQuery();
+      // أول فتح للحل النموذجي: يُنشأ بمعرّف حتمي ${studentId}_${quizId} وعداد openCount == 1 فقط.
+      allow create: if request.auth != null &&
+        request.auth.uid == request.resource.data.studentId &&
+        viewId == (request.auth.uid + '_' + request.resource.data.quizId) &&
+        isValidQuizSolutionView(request.resource.data) &&
+        request.resource.data.openCount == 1;
+      // الفتحات اللاحقة: زيادة أحادية (+1) فقط مع ثبات studentId و quizId و firstOpenedAt وعدم تراجع lastOpenedAt.
+      allow update: if request.auth != null &&
+        request.auth.uid == resource.data.studentId &&
+        isValidQuizSolutionView(request.resource.data) &&
+        request.resource.data.studentId == resource.data.studentId &&
+        request.resource.data.quizId == resource.data.quizId &&
+        request.resource.data.firstOpenedAt == resource.data.firstOpenedAt &&
+        request.resource.data.openCount == resource.data.openCount + 1 &&
+        request.resource.data.lastOpenedAt >= resource.data.lastOpenedAt;
       allow delete: if isTeacher();
     }
   }

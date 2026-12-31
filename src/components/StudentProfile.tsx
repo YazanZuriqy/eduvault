@@ -10,7 +10,14 @@ import {
   formatCurriculumBreadcrumb,
   formatSessionDate,
 } from "@/utils/dates";
-import { buildQuizSessionSet, computeStudentProgress, getSessionVisualStatus } from "@/utils/progress";
+import {
+  buildQuizSessionSet,
+  computeQuizAnalyticsSummary,
+  computeStudentProgress,
+  getSessionVisualStatus,
+  type QuizAttemptWithId,
+  type QuizSolutionViewWithId,
+} from "@/utils/progress";
 import {
   IconBook,
   IconCalendar,
@@ -25,9 +32,17 @@ import {
   IconTrash,
 } from "@/components/Icons";
 import DriveFolderExplorer from "@/components/DriveFolderExplorer";
+import QuizAnalyticsReport from "@/components/QuizAnalyticsReport";
 import type { GroupWithId } from "@/components/GroupManager";
 import type { CurriculumTemplateWithId } from "@/utils/curriculum";
-import type { QuizDoc, SessionDoc, StudentCredentialDoc, UserDoc } from "@/types";
+import type {
+  QuizAttemptDoc,
+  QuizDoc,
+  QuizSolutionViewDoc,
+  SessionDoc,
+  StudentCredentialDoc,
+  UserDoc,
+} from "@/types";
 
 type SessionWithId = SessionDoc & { id: string };
 type QuizWithId = QuizDoc & { id: string };
@@ -61,7 +76,10 @@ const StudentProfile = ({
   const [gradeLevel, setGradeLevel] = useState(student.gradeLevel ?? "");
   const [sessions, setSessions] = useState<SessionWithId[]>([]);
   const [quizzes, setQuizzes] = useState<QuizWithId[]>([]);
+  const [quizAttempts, setQuizAttempts] = useState<QuizAttemptWithId[]>([]);
+  const [solutionViews, setSolutionViews] = useState<QuizSolutionViewWithId[]>([]);
   const [credential, setCredential] = useState<StudentCredentialDoc | null>(null);
+  const [profileTab, setProfileTab] = useState<"overview" | "quiz-monitor">("overview");
   const [sessionView, setSessionView] = useState<"timeline" | "curriculum">("timeline");
   const [isSaving, setIsSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -90,10 +108,34 @@ const StudentProfile = ({
     const unsubscribeCredential = onSnapshot(doc(db, "studentCredentials", student.uid), (snapshot) => {
       setCredential(snapshot.exists() ? (snapshot.data() as StudentCredentialDoc) : null);
     });
+    const unsubscribeAttempts = onSnapshot(
+      query(collection(db, "quizAttempts"), where("studentId", "==", student.uid)),
+      (snapshot) => {
+        setQuizAttempts(
+          snapshot.docs.map((entry) => ({ ...(entry.data() as QuizAttemptDoc), id: entry.id })),
+        );
+      },
+      () => {
+        setQuizAttempts([]);
+      },
+    );
+    const unsubscribeSolutionViews = onSnapshot(
+      query(collection(db, "quizSolutionViews"), where("studentId", "==", student.uid)),
+      (snapshot) => {
+        setSolutionViews(
+          snapshot.docs.map((entry) => ({ ...(entry.data() as QuizSolutionViewDoc), id: entry.id })),
+        );
+      },
+      () => {
+        setSolutionViews([]);
+      },
+    );
     return () => {
       unsubscribeSessions();
       unsubscribeQuizzes();
       unsubscribeCredential();
+      unsubscribeAttempts();
+      unsubscribeSolutionViews();
     };
   }, [student.uid]);
 
@@ -142,6 +184,10 @@ const StudentProfile = ({
 
   const quizSessionIds = useMemo(() => buildQuizSessionSet(quizzes), [quizzes]);
   const stats = useMemo(() => computeStudentProgress(sessions, quizzes), [sessions, quizzes]);
+  const quizStats = useMemo(
+    () => computeQuizAnalyticsSummary(quizzes, quizAttempts, solutionViews),
+    [quizzes, quizAttempts, solutionViews],
+  );
 
   const sessionsByCurriculum = useMemo(() => {
     const grouped: Record<string, SessionWithId[]> = {};
@@ -247,26 +293,47 @@ const StudentProfile = ({
 
       <div className="student-report-grid">
         <div>
-          <strong>{stats.totalSessions}</strong>
-          <span>حصص مخصصة</span>
-        </div>
-        <div>
-          <strong>{stats.watchedCount}</strong>
-          <span>تمت مشاهدتها ({stats.watchPct}%)</span>
-        </div>
-        <div>
-          <strong>{stats.completedCount}</strong>
-          <span>حصص مكتملة</span>
-        </div>
-        <div>
           <strong>{stats.progressPct}%</strong>
-          <span>
-            نسبة الإنجاز{stats.averageQuizScore !== null ? ` · متوسط الاختبار ${stats.averageQuizScore}%` : ""}
-          </span>
+          <span>إنجاز الحصص ({stats.completedCount} / {stats.totalSessions})</span>
+        </div>
+        <div>
+          <strong>{quizStats.quizProgressPct}%</strong>
+          <span>إنجاز الاختبارات ({quizStats.passedQuizzesCount} / {quizStats.totalQuizzes})</span>
+        </div>
+        <div>
+          <strong>{quizStats.averageBestScore !== null ? `${quizStats.averageBestScore}%` : "—"}</strong>
+          <span>متوسط العلامات · {quizStats.totalAttempts} محاولة</span>
+        </div>
+        <div>
+          <strong>{quizStats.totalModelSolutionOpens}</strong>
+          <span>مرات فتح الحلول النموذجية</span>
         </div>
       </div>
 
       <div className="student-profile-actions no-print">
+        <div className="segmented-control" role="tablist" aria-label="أقسام ملف الطالب">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={profileTab === "overview"}
+            className={profileTab === "overview" ? "segmented-btn active" : "segmented-btn"}
+            onClick={() => setProfileTab("overview")}
+          >
+            <IconBook size={14} />
+            <span>الحصص والبيانات</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={profileTab === "quiz-monitor"}
+            className={profileTab === "quiz-monitor" ? "segmented-btn active" : "segmented-btn"}
+            onClick={() => setProfileTab("quiz-monitor")}
+          >
+            <IconQuiz size={14} />
+            <span>مراقب الاختبارات والتقرير الإحصائي ({quizStats.totalAttempts})</span>
+          </button>
+        </div>
+
         <button type="button" className="primary-button" onClick={() => onAddSession(student)}>
           <IconPlus size={15} />
           <span>ربط حصة فيديو لهذا الطالب</span>
@@ -277,6 +344,17 @@ const StudentProfile = ({
         </button>
       </div>
 
+      {profileTab === "quiz-monitor" && (
+        <QuizAnalyticsReport
+          assignedQuizzes={quizzes}
+          attempts={quizAttempts}
+          solutionViews={solutionViews}
+          viewerRole="teacher"
+          onEditQuiz={onEditQuiz}
+        />
+      )}
+
+      {profileTab === "overview" && (
       <div className="student-profile-columns">
         <form className="link-form no-print" onSubmit={(event) => void handleSave(event)}>
           <h3>بيانات الحساب والأجهزة</h3>
@@ -449,6 +527,7 @@ const StudentProfile = ({
           )}
         </div>
       </div>
+      )}
     </section>
   );
 };
