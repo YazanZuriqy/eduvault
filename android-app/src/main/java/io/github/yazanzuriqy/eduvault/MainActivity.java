@@ -26,8 +26,6 @@ import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 
-import java.util.function.Consumer;
-
 /**
  * تطبيق EduVault الآمن لنظام أندرويد:
  * - يفرض FLAG_SECURE على مستوى نظام التشغيل (شاشة سوداء فورية ضد تسجيل الشاشة ولقطات الشاشة ومشاركة الشاشة مع تطبيقات الذكاء الاصطناعي)
@@ -51,7 +49,7 @@ public class MainActivity extends Activity {
     private WebChromeClient.CustomViewCallback customViewCallback;
 
     private Object screenCaptureCallback;
-    private Consumer<Integer> screenRecordingCallback;
+    private Object screenRecordingCallback;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -234,48 +232,30 @@ public class MainActivity extends Activity {
     }
 
     private void registerOsCaptureDetectors() {
-        // Android 14 (API 34+): كشف محاولة التقاط الشاشة
+        // Android 14 (API 34+): كشف محاولة التقاط الشاشة عبر صنف معزول متوافق مع الإصدارات الأقدم
         if (Build.VERSION.SDK_INT >= 34) {
-            try {
-                ScreenCaptureCallback cb = () -> runOnUiThread(() -> {
-                    showPrivacyCurtain(
-                            "تم حظر محاولة التقاط الشاشة",
-                            "نظام الحماية منع التقاط الشاشة وتم إبلاغ المنصة بذلك."
-                    );
-                    notifyWebSecurity("رصد محاولة التقاط شاشة على جهاز الأندرويد");
-                });
-                screenCaptureCallback = cb;
-                registerScreenCaptureCallback(getMainExecutor(), cb);
-            } catch (Throwable ignored) {
-            }
+            screenCaptureCallback = Api34CaptureHelper.register(this, () -> {
+                showPrivacyCurtain(
+                        "تم حظر محاولة التقاط الشاشة",
+                        "نظام الحماية منع التقاط الشاشة وتم إبلاغ المنصة بذلك."
+                );
+                notifyWebSecurity("رصد محاولة التقاط شاشة على جهاز الأندرويد");
+            });
         }
 
-        // Android 15 (API 35+): كشف تسجيل الشاشة المباشر
+        // Android 15 (API 35+): كشف تسجيل الشاشة المباشر عبر صنف معزول متوافق مع الإصدارات الأقدم
         if (Build.VERSION.SDK_INT >= 35) {
-            try {
-                screenRecordingCallback = state -> runOnUiThread(() -> {
-                    if (state == WindowManager.SCREEN_RECORDING_STATE_VISIBLE) {
-                        showPrivacyCurtain(
-                                "تم رصد تسجيل أو مشاركة شاشة نشطة!",
-                                "أوقف برنامج تسجيل/مشاركة الشاشة فوراً لاستكمال المشاهدة أو الاختبار."
-                        );
-                        notifyWebSecurity("رصد تسجيل أو مشاركة شاشة نشطة على الأندرويد");
-                    } else if (!isInMultiWindowModeSafe()) {
-                        privacyOverlay.setVisibility(View.GONE);
-                    }
-                });
-                int initialState = getWindowManager().addScreenRecordingCallback(
-                        getMainExecutor(),
-                        screenRecordingCallback
-                );
-                if (initialState == WindowManager.SCREEN_RECORDING_STATE_VISIBLE) {
+            screenRecordingCallback = Api35RecordingHelper.register(this, isRecording -> {
+                if (isRecording) {
                     showPrivacyCurtain(
                             "تم رصد تسجيل أو مشاركة شاشة نشطة!",
                             "أوقف برنامج تسجيل/مشاركة الشاشة فوراً لاستكمال المشاهدة أو الاختبار."
                     );
+                    notifyWebSecurity("رصد تسجيل أو مشاركة شاشة نشطة على الأندرويد");
+                } else if (!isInMultiWindowModeSafe()) {
+                    privacyOverlay.setVisibility(View.GONE);
                 }
-            } catch (Throwable ignored) {
-            }
+            });
         }
     }
 
@@ -364,16 +344,12 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         if (Build.VERSION.SDK_INT >= 34 && screenCaptureCallback != null) {
-            try {
-                unregisterScreenCaptureCallback((ScreenCaptureCallback) screenCaptureCallback);
-            } catch (Throwable ignored) {
-            }
+            Api34CaptureHelper.unregister(this, screenCaptureCallback);
+            screenCaptureCallback = null;
         }
         if (Build.VERSION.SDK_INT >= 35 && screenRecordingCallback != null) {
-            try {
-                getWindowManager().removeScreenRecordingCallback(screenRecordingCallback);
-            } catch (Throwable ignored) {
-            }
+            Api35RecordingHelper.unregister(this, screenRecordingCallback);
+            screenRecordingCallback = null;
         }
         if (webView != null) {
             webView.destroy();
