@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Cairo, Space_Grotesk } from "next/font/google";
 import "./globals.css";
 
@@ -15,6 +15,19 @@ const spaceGrotesk = Space_Grotesk({
 export const metadata: Metadata = {
   title: "EduVault | Private Learning",
   description: "Secure, personalized learning sessions.",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "black-translucent",
+    title: "EduVault",
+  },
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  maximumScale: 5,
+  viewportFit: "cover",
+  themeColor: "#0f231f",
 };
 
 const RootLayout = ({ children }: Readonly<{ children: React.ReactNode }>) => (

@@ -14,6 +14,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.webkit.CookieManager;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
@@ -47,6 +48,7 @@ public class MainActivity extends Activity {
 
     private View customFullscreenView;
     private WebChromeClient.CustomViewCallback customViewCallback;
+    private boolean isWebVideoFullscreen = false;
 
     private Object screenCaptureCallback;
     private Object screenRecordingCallback;
@@ -74,6 +76,7 @@ public class MainActivity extends Activity {
 
         configureWebViewSettings(webView);
         configureCookies(webView);
+        webView.addJavascriptInterface(new EduVaultJsBridge(), "EduVaultAndroid");
 
         webView.setWebViewClient(new SecureWebViewClient());
         webView.setWebChromeClient(new SecureWebChromeClient());
@@ -134,6 +137,7 @@ public class MainActivity extends Activity {
         settings.setAllowContentAccess(false);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
         settings.setCacheMode(WebSettings.LOAD_DEFAULT);
+        settings.setTextZoom(100);
 
         // الإبقاء على بصمة متصفح حديث لضمان عمل Google Drive و Firebase Auth + وسم التطبيق الآمن
         String defaultUa = settings.getUserAgentString();
@@ -363,11 +367,52 @@ public class MainActivity extends Activity {
             hideCustomFullscreenView();
             return;
         }
+        if (isWebVideoFullscreen && webView != null) {
+            webView.evaluateJavascript(
+                    "if (window.__eduvaultExitVideoFullscreen) { window.__eduvaultExitVideoFullscreen(); }",
+                    null
+            );
+            exitImmersiveLandscape();
+            return;
+        }
         if (webView != null && webView.canGoBack()) {
             webView.goBack();
             return;
         }
         super.onBackPressed();
+    }
+
+    private void enterImmersiveLandscape() {
+        isWebVideoFullscreen = true;
+        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+        getWindow().getDecorView().setSystemUiVisibility(
+                View.SYSTEM_UI_FLAG_FULLSCREEN
+                        | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                        | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                        | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                        | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                        | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+        );
+        enforceHardwareScreenSecurity();
+    }
+
+    private void exitImmersiveLandscape() {
+        isWebVideoFullscreen = false;
+        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
+        enforceHardwareScreenSecurity();
+    }
+
+    private final class EduVaultJsBridge {
+        @JavascriptInterface
+        public void enterVideoFullscreen() {
+            runOnUiThread(() -> enterImmersiveLandscape());
+        }
+
+        @JavascriptInterface
+        public void exitVideoFullscreen() {
+            runOnUiThread(() -> exitImmersiveLandscape());
+        }
     }
 
     private void hideCustomFullscreenView() {
