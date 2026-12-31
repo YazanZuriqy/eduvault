@@ -30,7 +30,7 @@ interface QuizResult {
   autoTerminatedBySecurity?: boolean;
 }
 
-const MAX_EXAM_STRIKES = 3;
+const MAX_EXAM_STRIKES = 2;
 
 interface ShuffledOptionEntry {
   option: string;
@@ -217,9 +217,15 @@ const QuizModal = ({
       const scorePercent = totalPoints > 0 ? Math.round((earnedPoints / totalPoints) * 100) : 0;
       const passed = !autoTerminatedBySecurity && scorePercent >= (quiz.passThreshold ?? 100);
 
+      const envBadge = shield.isSecureNativeApp
+        ? "البيئة: تطبيق EduVault الآمن (FLAG_SECURE)"
+        : "البيئة: متصفح ويب خارجي";
+      const baseEvents = shield.violationEvents.length > 0 || !shield.isSecureNativeApp
+        ? [envBadge, ...shield.violationEvents]
+        : [envBadge];
       const finalSecurityEvents = autoTerminatedBySecurity
-        ? [...shield.violationEvents, `تم إنهاء وتسليم الاختبار تلقائياً لتجاوز ${MAX_EXAM_STRIKES} مخالفات أمان`]
-        : shield.violationEvents;
+        ? [...baseEvents, `تم إنهاء وتسليم الاختبار تلقائياً لتجاوز ${MAX_EXAM_STRIKES} مخالفات أمان`]
+        : baseEvents;
 
       const questionResults: QuizQuestionAttemptResult[] = quiz.questions.map((question, index) => ({
         questionIndex: index,
@@ -640,11 +646,15 @@ const QuizModal = ({
                     type="button"
                     className="primary-button btn-sm"
                     onClick={() => {
-                      shield.dismissShield();
-                      void shield.enterFullscreen(modalRef.current);
+                      void (async () => {
+                        await shield.enterFullscreen(modalRef.current);
+                        shield.dismissShield();
+                      })();
                     }}
                   >
-                    العودة لوضع ملء الشاشة واستكمال الاختبار
+                    {shield.sidePanelBlocked
+                      ? "أغلق الشريط الجانبي أولاً ثم اضغط للتحقق"
+                      : "العودة لوضع ملء الشاشة واستكمال الاختبار"}
                   </button>
                 </div>
               </div>

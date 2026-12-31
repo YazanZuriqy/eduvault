@@ -36,3 +36,7 @@ functions/lib/
 tsconfig.tsbuildinfo
 المواد الدراسية/
 بنك_الاختبارات/
+android-app/build/
+android-app/*.jks
+.agents/
+skills-lock.json

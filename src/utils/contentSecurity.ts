@@ -9,7 +9,7 @@ export interface SecurityShieldOptions {
   allowIframeFocus?: boolean;
   /** تعطيل النسخ والتحديد (إجباري أثناء الاختبار) */
   blockCopy?: boolean;
-  /** كشف تقسيم الشاشة الجانبي (مثال: فتح أداة ذكاء اصطناعي بجانب نافذة الاختبار) */
+  /** كشف تقسيم الشاشة الجانبي أو شريط الذكاء الاصطناعي الجانبي في المتصفح */
   detectSplitScreen?: boolean;
 }
 
@@ -19,11 +19,47 @@ export interface SecurityShieldState {
   violationCount: number;
   violationEvents: string[];
   isFullscreen: boolean;
-  dismissShield: () => void;
-  enterFullscreen: (target?: HTMLElement | null) => Promise<void>;
+  isSecureNativeApp: boolean;
+  sidePanelBlocked: boolean;
+  dismissShield: () => boolean;
+  enterFullscreen: (target?: HTMLElement | null) => Promise<boolean>;
   exitFullscreen: () => Promise<void>;
   resetViolations: () => void;
 }
+
+export const isRunningInSecureEduVaultApp = (): boolean => {
+  if (typeof navigator === "undefined") return false;
+  return /EduVaultSecureApp/i.test(navigator.userAgent || "");
+};
+
+/**
+ * يرصد فتح شريط جانبي للذكاء الاصطناعي داخل المتصفح (مثل Edge Copilot / Chrome Gemini Side Panel)
+ * أو تقسيم شاشة سطح المكتب لفتح نافذة مساعدة بجانب الاختبار.
+ */
+export const detectSidePanelOrSplitScreen = (): string | null => {
+  if (typeof window === "undefined") return null;
+  if (isRunningInSecureEduVaultApp()) return null;
+
+  const availW = window.screen?.availWidth ?? 0;
+  const screenW = window.screen?.width ?? 0;
+  // تطبيق هذا الفحص على الشاشات المكتبية/الأجهزة اللوحية العريضة فقط لتفادي الإنذار الكاذب على الهواتف
+  if (availW < 880) return null;
+
+  const outerInnerDelta = window.outerWidth - window.innerWidth;
+  if (outerInnerDelta > 140) {
+    return "تم رصد شريط جانبي مفتوح في المتصفح (مثل Copilot / Gemini / أدوات المطوّر) — يجب إغلاقه فوراً";
+  }
+
+  if (document.fullscreenElement && screenW > 0 && screenW - window.innerWidth > 120) {
+    return "تم رصد لوحة جانبية مفتوحة داخل وضع ملء الشاشة — يجب إغلاقها للمتابعة";
+  }
+
+  if (!document.fullscreenElement && window.innerWidth < availW * 0.84) {
+    return "تم رصد تصغير أو تقسيم نافذة الاختبار مع برنامج آخر — يجب التكبير لملء الشاشة";
+  }
+
+  return null;
+};
 
 const clearClipboardSilently = () => {
   try {
@@ -71,10 +107,11 @@ const formatClockTag = (): string => {
 };
 
 /**
- * درع حماية المحتوى والاختبارات داخل المتصفح:
+ * درع حماية المحتوى والاختبارات (متكامل مع تطبيق EduVault أندرويد FLAG_SECURE):
  * - يحجب مشاركة الشاشة عبر واجهة المتصفح (getDisplayMedia)
- * - يرصد ويحجب المحتوى فوراً عند تبديل التبويب أو فقدان التركيز أو اختصارات التصوير أو تقسيم الشاشة
- * - يوثّق أحداث الأمان في الاختبار ليراها المعلّم وولي الأمر في تقرير مراقب الاختبارات
+ * - يرصد ويحجب المحتوى فوراً عند تبديل التبويب أو فقدان التركيز أو فتح شريط ذكاء اصطناعي جانبي أو تقسيم الشاشة
+ * - يمنع تجاوز ستار التعتيم ما دام الشريط الجانبي أو تقسيم الشاشة مفتوحاً
+ * - يستقبل إشعارات محاولة التقاط/تسجيل الشاشة من تطبيق أندرويد الأصلي عبر window.__eduvaultNativeCaptureDetected
  */
 export const useContentSecurityShield = ({
   enabled,
@@ -88,11 +125,13 @@ export const useContentSecurityShield = ({
   const [violationCount, setViolationCount] = useState(0);
   const [violationEvents, setViolationEvents] = useState<string[]>([]);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [sidePanelBlocked, setSidePanelBlocked] = useState(false);
+  const isSecureNativeApp = isRunningInSecureEduVaultApp();
 
   const lastEventAtRef = useRef<number>(0);
   const hadFullscreenRef = useRef<boolean>(false);
-  const initialWidthRef = useRef<number>(0);
   const autoReleaseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const multiScreenLoggedRef = useRef<boolean>(false);
 
   const triggerShield = useCallback(
     (reason: string, countViolation = true, autoReleaseMs?: number) => {
@@ -124,33 +163,48 @@ export const useContentSecurityShield = ({
     [],
   );
 
-  const dismissShield = useCallback(() => {
+  const dismissShield = useCallback((): boolean => {
+    if (mode === "exam" && detectSplitScreen) {
+      const panelIssue = detectSidePanelOrSplitScreen();
+      if (panelIssue) {
+        setSidePanelBlocked(true);
+        setShieldReason(panelIssue);
+        setIsShielded(true);
+        return false;
+      }
+    }
+    setSidePanelBlocked(false);
     if (autoReleaseTimerRef.current) {
       clearTimeout(autoReleaseTimerRef.current);
       autoReleaseTimerRef.current = null;
     }
     setIsShielded(false);
     setShieldReason(null);
-  }, []);
+    return true;
+  }, [mode, detectSplitScreen]);
 
   const resetViolations = useCallback(() => {
     setViolationCount(0);
     setViolationEvents([]);
     setIsShielded(false);
     setShieldReason(null);
+    setSidePanelBlocked(false);
     hadFullscreenRef.current = false;
+    multiScreenLoggedRef.current = false;
   }, []);
 
-  const enterFullscreen = useCallback(async (target?: HTMLElement | null) => {
+  const enterFullscreen = useCallback(async (target?: HTMLElement | null): Promise<boolean> => {
     try {
       const el = target ?? document.documentElement;
       if (el.requestFullscreen) {
         await el.requestFullscreen();
         hadFullscreenRef.current = true;
         setIsFullscreen(true);
+        return true;
       }
+      return false;
     } catch {
-      // بعض المتصفحات ترفض ملء الشاشة إذا لم يكن الإجراء ناتجاً عن نقرة مباشرة.
+      return false;
     }
   }, []);
 
@@ -170,10 +224,28 @@ export const useContentSecurityShield = ({
     if (!enabled) {
       setIsShielded(false);
       setShieldReason(null);
+      setSidePanelBlocked(false);
       return;
     }
 
-    initialWidthRef.current = typeof window !== "undefined" ? window.innerWidth : 0;
+    // رصد اتصال شاشة ثانية أو عرض خارجي (Multi-Monitor / Screen Cast) على المتصفح
+    if (mode === "exam" && !isSecureNativeApp && !multiScreenLoggedRef.current) {
+      const screenAny = window.screen as Screen & { isExtended?: boolean };
+      if (screenAny?.isExtended === true) {
+        multiScreenLoggedRef.current = true;
+        const stamp = formatClockTag();
+        setViolationEvents((prev) => [
+          ...prev.slice(-49),
+          `ملاحظة بيئة: رصد شاشة ثانية أو عرض خارجي متصل (${stamp})`,
+        ]);
+      }
+    }
+
+    // جسر استقبال تنبيهات نظام أندرويد 14/15 من تطبيق EduVault الأصلي
+    const winAny = window as Window & { __eduvaultNativeCaptureDetected?: (reason?: string) => void };
+    winAny.__eduvaultNativeCaptureDetected = (reason?: string) => {
+      triggerShield(reason || "رصد محاولة تسجيل أو التقاط شاشة من نظام الجهاز", true);
+    };
 
     // 1) تعطيل getDisplayMedia داخل تبويب المنصة لمنع مشاركة/تسجيل الشاشة عبر المتصفح
     let origGetDisplayMedia: MediaDevices["getDisplayMedia"] | undefined;
@@ -186,7 +258,9 @@ export const useContentSecurityShield = ({
           writable: true,
           value: () => {
             triggerShield("تم حظر محاولة مشاركة أو تسجيل الشاشة عبر المتصفح", true);
-            return Promise.reject(new DOMException("مشاركة وتسجيل الشاشة غير مسموح بهما داخل المنصة.", "NotAllowedError"));
+            return Promise.reject(
+              new DOMException("مشاركة وتسجيل الشاشة غير مسموح بهما داخل المنصة.", "NotAllowedError"),
+            );
           },
         });
       } catch {
@@ -198,12 +272,11 @@ export const useContentSecurityShield = ({
       if (document.visibilityState === "hidden") {
         triggerShield(
           mode === "exam"
-            ? "مغادرة تبويب الاختبار أو فتح نافذة أخرى"
+            ? "مغادرة تبويب الاختبار أو فتح تطبيق/نافذة أخرى"
             : "تم إخفاء الفيديو مؤقتاً عند مغادرة التبويب",
           mode === "exam",
         );
       } else if (mode === "video") {
-        // عند عودة الطالب لتبويب الفيديو نتركه يستأنف بنقرة واحدة أو نرفع الستار بهدوء بعد ثانية
         if (autoReleaseTimerRef.current) clearTimeout(autoReleaseTimerRef.current);
         autoReleaseTimerRef.current = setTimeout(() => {
           setIsShielded(false);
@@ -218,7 +291,7 @@ export const useContentSecurityShield = ({
       }
       triggerShield(
         mode === "exam"
-          ? "فقدان تركيز نافذة الاختبار (فتح أداة مساعدة أو تطبيق خارجي)"
+          ? "فقدان تركيز نافذة الاختبار (فتح أداة ذكاء اصطناعي أو مشاركة شاشة أو تطبيق خارجي)"
           : "تم تعتيم الفيديو مؤقتاً عند مغادرة النافذة",
         mode === "exam",
       );
@@ -257,11 +330,14 @@ export const useContentSecurityShield = ({
       }
     };
 
-    const handleResize = () => {
-      if (!detectSplitScreen || initialWidthRef.current < 700) return;
-      const ratio = window.innerWidth / initialWidthRef.current;
-      if (ratio < 0.76) {
-        triggerShield("رصد تصغير أو تقسيم نافذة الاختبار مع برنامج آخر", true);
+    const checkViewportGuard = () => {
+      if (!detectSplitScreen) return;
+      const issue = detectSidePanelOrSplitScreen();
+      if (issue) {
+        setSidePanelBlocked(true);
+        triggerShield(issue, true);
+      } else {
+        setSidePanelBlocked(false);
       }
     };
 
@@ -274,6 +350,10 @@ export const useContentSecurityShield = ({
       }
     };
 
+    // فحص فوري ودوري كل 1.5 ثانية لاكتشاف فتح شريط ذكاء اصطناعي جانبي حتى بدون blur!
+    checkViewportGuard();
+    const intervalId = detectSplitScreen ? setInterval(checkViewportGuard, 1500) : null;
+
     document.addEventListener("visibilitychange", handleVisibilityChange);
     window.addEventListener("blur", handleWindowBlur);
     window.addEventListener("focus", handleWindowFocus);
@@ -281,15 +361,15 @@ export const useContentSecurityShield = ({
     window.addEventListener("keyup", handleKeyEvent, true);
     window.addEventListener("beforeprint", handleBeforePrint);
     document.addEventListener("fullscreenchange", handleFullscreenChange);
-    window.addEventListener("resize", handleResize);
+    window.addEventListener("resize", checkViewportGuard);
     document.addEventListener("copy", handleClipboardOrContext);
     document.addEventListener("cut", handleClipboardOrContext);
     document.addEventListener("contextmenu", handleClipboardOrContext);
 
     return () => {
-      if (autoReleaseTimerRef.current) {
-        clearTimeout(autoReleaseTimerRef.current);
-      }
+      if (intervalId) clearInterval(intervalId);
+      if (autoReleaseTimerRef.current) clearTimeout(autoReleaseTimerRef.current);
+      delete winAny.__eduvaultNativeCaptureDetected;
       if (mediaDevices && origGetDisplayMedia) {
         try {
           Object.defineProperty(mediaDevices, "getDisplayMedia", {
@@ -308,12 +388,12 @@ export const useContentSecurityShield = ({
       window.removeEventListener("keyup", handleKeyEvent, true);
       window.removeEventListener("beforeprint", handleBeforePrint);
       document.removeEventListener("fullscreenchange", handleFullscreenChange);
-      window.removeEventListener("resize", handleResize);
+      window.removeEventListener("resize", checkViewportGuard);
       document.removeEventListener("copy", handleClipboardOrContext);
       document.removeEventListener("cut", handleClipboardOrContext);
       document.removeEventListener("contextmenu", handleClipboardOrContext);
     };
-  }, [enabled, mode, allowIframeFocus, blockCopy, detectSplitScreen, triggerShield]);
+  }, [enabled, mode, allowIframeFocus, blockCopy, detectSplitScreen, isSecureNativeApp, triggerShield]);
 
   return {
     isShielded,
@@ -321,6 +401,8 @@ export const useContentSecurityShield = ({
     violationCount,
     violationEvents,
     isFullscreen,
+    isSecureNativeApp,
+    sidePanelBlocked,
     dismissShield,
     enterFullscreen,
     exitFullscreen,
