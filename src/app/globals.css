@@ -4680,6 +4680,105 @@ textarea:focus-visible {
   flex-shrink: 0;
 }
 
+.drive-popout-blocker {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 66px;
+  height: 60px;
+  z-index: 6;
+  background: transparent;
+  cursor: not-allowed;
+}
+
+.exam-gate-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 12px;
+  padding: 24px 20px;
+  border-radius: var(--radius-md);
+  background: rgba(15, 35, 31, 0.04);
+  border: 1.5px solid rgba(15, 35, 31, 0.16);
+  margin: 8px 0 12px;
+}
+
+.exam-gate-icon {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: var(--forest);
+  color: var(--lime);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.exam-gate-card h3 {
+  margin: 0;
+  color: var(--forest);
+}
+
+.exam-gate-lead {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--muted);
+  max-width: 520px;
+}
+
+.exam-gate-rules {
+  text-align: start;
+  margin: 4px 0 8px;
+  padding-inline-start: 20px;
+  max-width: 540px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.87rem;
+  color: var(--ink);
+}
+
+.exam-q-nav-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 10px 0 14px;
+}
+
+.exam-q-pill {
+  min-width: 32px;
+  height: 30px;
+  border-radius: 7px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+}
+
+.exam-q-pill.answered {
+  background: rgba(15, 118, 110, 0.14);
+  border-color: rgba(15, 118, 110, 0.4);
+  color: #065f46;
+}
+
+.exam-q-pill.active {
+  background: var(--forest);
+  border-color: var(--forest);
+  color: var(--lime);
+}
+
+.exam-single-nav-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 8px;
+}
+
 @media print {
   .no-print-protected,
   .video-player-shell {

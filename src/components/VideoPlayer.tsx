@@ -73,6 +73,17 @@ const VideoPlayer = ({ driveFileId, studentEmail, studentPhone }: VideoPlayerPro
         allowFullScreen
       />
 
+      {/* حاجز شفاف يمنع النقر على زر «الفتح في نافذة خارجية Pop-out» في الزاوية العليا اليمنى لمشغّل Drive */}
+      <div
+        className="drive-popout-blocker"
+        title="المشاهدة محصورة داخل منصة EduVault فقط"
+        onClick={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+        }}
+        onContextMenu={(event) => event.preventDefault()}
+      />
+
       {/* شبكة علامة مائية قطرية شفافة تغطي كامل الإطار لمنع قص الزوايا */}
       <div className="video-watermark-grid" aria-hidden="true">
         {Array.from({ length: 6 }).map((_, idx) => (

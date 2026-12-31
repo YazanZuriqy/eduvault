@@ -27,7 +27,10 @@ interface QuizResult {
   passed: boolean;
   perQuestionCorrect: boolean[];
   attemptNumber?: number;
+  autoTerminatedBySecurity?: boolean;
 }
+
+const MAX_EXAM_STRIKES = 3;
 
 interface ShuffledOptionEntry {
   option: string;
@@ -62,8 +65,11 @@ const QuizModal = ({
   const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [examStarted, setExamStarted] = useState(false);
+  const [currentDisplayIdx, setCurrentDisplayIdx] = useState(0);
+  const autoSubmittedRef = useRef(false);
 
-  const isActiveExam = Boolean(quiz && !result && initialViewMode !== "solution");
+  const isActiveExam = Boolean(quiz && !result && initialViewMode !== "solution" && examStarted);
   const shield = useContentSecurityShield({
     enabled: isActiveExam,
     mode: "exam",
@@ -193,8 +199,8 @@ const QuizModal = ({
     setAnswers((prev) => prev.map((value, index) => (index === questionIndex ? option : value)));
   };
 
-  const handleSubmit = async () => {
-    if (!quiz) return;
+  const handleSubmit = async (autoTerminatedBySecurity = false) => {
+    if (!quiz || isSubmitting) return;
 
     setIsSubmitting(true);
     setErrorMessage(null);
@@ -209,7 +215,11 @@ const QuizModal = ({
         0,
       );
       const scorePercent = totalPoints > 0 ? Math.round((earnedPoints / totalPoints) * 100) : 0;
-      const passed = scorePercent >= (quiz.passThreshold ?? 100);
+      const passed = !autoTerminatedBySecurity && scorePercent >= (quiz.passThreshold ?? 100);
+
+      const finalSecurityEvents = autoTerminatedBySecurity
+        ? [...shield.violationEvents, `تم إنهاء وتسليم الاختبار تلقائياً لتجاوز ${MAX_EXAM_STRIKES} مخالفات أمان`]
+        : shield.violationEvents;
 
       const questionResults: QuizQuestionAttemptResult[] = quiz.questions.map((question, index) => ({
         questionIndex: index,
@@ -238,7 +248,7 @@ const QuizModal = ({
             passThreshold: quiz.passThreshold ?? 100,
             questionResults,
             securityViolationsCount: shield.violationCount,
-            securityEvents: shield.violationEvents,
+            securityEvents: finalSecurityEvents,
           });
           attemptNumber = recorded.attemptNumber;
         } catch {
@@ -290,7 +300,16 @@ const QuizModal = ({
         }
       }
 
-      setResult({ earnedPoints, totalPoints, scorePercent, passed, perQuestionCorrect, attemptNumber });
+      setResult({
+        earnedPoints,
+        totalPoints,
+        scorePercent,
+        passed,
+        perQuestionCorrect,
+        attemptNumber,
+        autoTerminatedBySecurity,
+      });
+      setExamStarted(false);
       setShowModelSolution(false);
     } catch {
       setErrorMessage("تعذر حفظ نتيجة الاختبار. حاول مرة أخرى.");
@@ -298,6 +317,16 @@ const QuizModal = ({
       setIsSubmitting(false);
     }
   };
+
+  // الإنهاء والتسليم التلقائي الفوري عند بلوغ 3 مخالفات أمان أثناء الاختبار النشط
+  useEffect(() => {
+    if (!isActiveExam || result || autoSubmittedRef.current) return;
+    if (shield.violationCount >= MAX_EXAM_STRIKES) {
+      autoSubmittedRef.current = true;
+      void handleSubmit(true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isActiveExam, result, shield.violationCount]);
 
   const handleOpenModelSolution = async () => {
     if (!quiz) return;
@@ -316,7 +345,18 @@ const QuizModal = ({
     setResult(null);
     setShowModelSolution(false);
     setAnswers(quiz ? new Array(quiz.questions.length).fill("") : []);
+    setCurrentDisplayIdx(0);
+    setExamStarted(false);
+    autoSubmittedRef.current = false;
     shield.resetViolations();
+  };
+
+  const handleStartSecuredExam = async () => {
+    autoSubmittedRef.current = false;
+    shield.resetViolations();
+    setCurrentDisplayIdx(0);
+    await shield.enterFullscreen(modalRef.current);
+    setExamStarted(true);
   };
 
   const handleCloseModal = () => {
@@ -371,28 +411,55 @@ const QuizModal = ({
         {errorMessage && <p className="auth-error">{errorMessage}</p>}
         {isLoading && <p className="empty-state">جارٍ تحميل الاختبار...</p>}
 
-        {quiz && !result && initialViewMode !== "solution" && (
+        {quiz && !result && initialViewMode !== "solution" && !examStarted && (
+          <div className="exam-gate-card">
+            <div className="exam-gate-icon">
+              <IconEye size={26} />
+            </div>
+            <h3>بوابة الدخول الآمن للاختبار</h3>
+            <p className="exam-gate-lead">
+              حرصاً على نزاهة الاختبار وتقييم مستواك الحقيقي، يعمل هذا الاختبار بنظام المراقبة المشدّدة:
+            </p>
+            <ul className="exam-gate-rules">
+              <li>سيفتح الاختبار في <strong>وضع ملء الشاشة الإجباري</strong>، ويُعرض <strong>سؤال واحد فقط</strong> في كل شاشة.</li>
+              <li>يُمنع التقاط لقطات الشاشة أو النسخ أو تقسيم الشاشة أو فتح نوافذ خارجية أو برامج ذكاء اصطناعي.</li>
+              <li>
+                تُسجَّل أي مخالفة أمان تلقائياً لدى المعلّم وولي الأمر، وعند بلوغ <strong>{MAX_EXAM_STRIKES} مخالفات</strong> يُنهى الاختبار ويُسلَّم تلقائياً فوراً.
+              </li>
+              <li>بعد تسليم الاختبار سيُفتح لك الحل النموذجي التفصيلي بالكامل للمراجعة بأريحية.</li>
+            </ul>
+            <button type="button" className="primary-button" onClick={() => void handleStartSecuredExam()}>
+              أوافق — ابدأ الاختبار بوضع ملء الشاشة الآمن
+            </button>
+          </div>
+        )}
+
+        {quiz && !result && initialViewMode !== "solution" && examStarted && (
           <div className="exam-protected-wrap">
             <div className="exam-security-bar" role="status">
               <div className="exam-security-info">
                 <IconEye size={14} />
                 <span>
-                  درع الاختبار الآمن مفعّل: يُمنع التقاط لقطات الشاشة، النسخ، تقسيم الشاشة، أو مشاركة النافذة مع أدوات خارجية، وتُوثّق أي مخالفة في تقرير المعلّم.
+                  الحماية المشدّدة مفعّلة (سؤال واحد بالشاشة · إغلاق تلقائي عند {MAX_EXAM_STRIKES} مخالفات).
                 </span>
               </div>
               <div className="exam-security-actions">
-                {shield.violationCount > 0 && (
-                  <span className="status-pill security-badge-warn">
-                    <IconAlert size={12} />
-                    <span>تنبيهات الأمان: {shield.violationCount}</span>
+                <span
+                  className={
+                    shield.violationCount > 0 ? "status-pill security-badge-warn" : "status-pill security-badge-ok"
+                  }
+                >
+                  <IconAlert size={12} />
+                  <span>
+                    المخالفات: {shield.violationCount} / {MAX_EXAM_STRIKES}
                   </span>
-                )}
+                </span>
                 <button
                   type="button"
                   className={shield.isFullscreen ? "status-pill security-badge-ok" : "btn-secondary btn-sm"}
                   onClick={() => void shield.enterFullscreen(modalRef.current)}
                 >
-                  {shield.isFullscreen ? "وضع ملء الشاشة الآمن مفعّل" : "تفعيل ملء الشاشة الآمن"}
+                  {shield.isFullscreen ? "ملء الشاشة مفعّل" : "إعادة ملء الشاشة"}
                 </button>
               </div>
             </div>
@@ -408,9 +475,11 @@ const QuizModal = ({
             <div className={shield.isShielded ? "exam-protected-body exam-protected-body--blurred" : "exam-protected-body"}>
             <div className="quiz-progress-bar-wrap">
               <div className="quiz-progress-label">
-                <span>تقدّمك في الإجابة</span>
                 <span>
-                  {answeredCount} من {totalQuestions}
+                  السؤال {currentDisplayIdx + 1} من {totalQuestions}
+                </span>
+                <span>
+                  أجبت عن {answeredCount} من {totalQuestions}
                 </span>
               </div>
               <div className="quiz-progress-track">
@@ -418,23 +487,51 @@ const QuizModal = ({
               </div>
             </div>
 
+            {/* شريط التنقل بين أرقام الأسئلة */}
+            <div className="exam-q-nav-pills" aria-label="التنقل بين الأسئلة">
+              {questionOrder.map((origIdx, dispIdx) => {
+                const isDone = Boolean(answers[origIdx]);
+                const isCurrent = dispIdx === currentDisplayIdx;
+                return (
+                  <button
+                    key={origIdx}
+                    type="button"
+                    className={
+                      isCurrent
+                        ? "exam-q-pill active"
+                        : isDone
+                          ? "exam-q-pill answered"
+                          : "exam-q-pill"
+                    }
+                    onClick={() => setCurrentDisplayIdx(dispIdx)}
+                  >
+                    {dispIdx + 1}
+                  </button>
+                );
+              })}
+            </div>
+
             <form
               className="quiz-form"
               onSubmit={(event) => {
                 event.preventDefault();
-                void handleSubmit();
+                void handleSubmit(false);
               }}
             >
-              {questionOrder.map((originalIndex, displayIndex) => {
+              {(() => {
+                const originalIndex = questionOrder[currentDisplayIdx];
+                if (originalIndex === undefined) return null;
                 const question = quiz.questions[originalIndex];
                 const displayOptions = shuffledOptionsByQuestion[originalIndex] ?? [];
                 return (
                   <fieldset key={originalIndex} className="quiz-question">
                     <legend>
-                      <span className="quiz-question-number">{displayIndex + 1}.</span>
+                      <span className="quiz-question-number">{currentDisplayIdx + 1}.</span>
                       <MathText content={question.question} className="quiz-question-math" />
                       {(question.points ?? 1) !== 1 && (
-                        <span className="quiz-question-points">{question.points} نقاط</span>
+                        <span className="quiz-question-points">
+                          {question.points === 2 ? "علامتان" : `${question.points} نقاط`}
+                        </span>
                       )}
                     </legend>
                     {(question.questionMedia ?? []).length > 0 && (
@@ -458,7 +555,6 @@ const QuizModal = ({
                           className={isChecked ? "role-option selected-option" : "role-option"}
                         >
                           <input
-                            required
                             type="radio"
                             name={`question-${originalIndex}`}
                             value={option}
@@ -484,15 +580,46 @@ const QuizModal = ({
                     })}
                   </fieldset>
                 );
-              })}
+              })()}
 
-              <button
-                type="submit"
-                className="primary-button"
-                disabled={isSubmitting || answers.some((value) => !value)}
-              >
-                {isSubmitting ? "جارٍ التصحيح..." : "تسليم الإجابات وعرض النتيجة"}
-              </button>
+              <div className="exam-single-nav-row">
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  disabled={currentDisplayIdx <= 0}
+                  onClick={() => setCurrentDisplayIdx((i) => Math.max(0, i - 1))}
+                >
+                  السؤال السابق
+                </button>
+
+                {currentDisplayIdx < totalQuestions - 1 ? (
+                  <button
+                    type="button"
+                    className="primary-button"
+                    onClick={() => setCurrentDisplayIdx((i) => Math.min(totalQuestions - 1, i + 1))}
+                  >
+                    السؤال التالي
+                  </button>
+                ) : (
+                  <button
+                    type="submit"
+                    className="primary-button"
+                    disabled={isSubmitting || answers.some((value) => !value)}
+                  >
+                    {isSubmitting ? "جارٍ التصحيح..." : "تسليم الإجابات وعرض النتيجة"}
+                  </button>
+                )}
+              </div>
+
+              {answeredCount === totalQuestions && currentDisplayIdx < totalQuestions - 1 && (
+                <button
+                  type="submit"
+                  className="btn-emerald"
+                  disabled={isSubmitting}
+                >
+                  {isSubmitting ? "جارٍ التصحيح..." : "أجبت على جميع الأسئلة — تسليم الاختبار الآن"}
+                </button>
+              )}
             </form>
             </div>
 
@@ -500,10 +627,14 @@ const QuizModal = ({
               <div className="privacy-curtain privacy-curtain--exam" role="alert" aria-live="assertive">
                 <div className="privacy-curtain-card">
                   <IconAlert size={28} />
-                  <strong>تم إخفاء أسئلة الاختبار لحماية النزاهة</strong>
+                  <strong>
+                    تحذير أمان ({shield.violationCount} من {MAX_EXAM_STRIKES})
+                  </strong>
                   <p>{shield.shieldReason || "تم رصد مغادرة نافذة الاختبار أو محاولة التقاط/مشاركة الشاشة."}</p>
                   <p className="privacy-curtain-sub">
-                    تم توثيق هذا الحدث تلقائياً في سجل محاولتك ({shield.violationCount} تنبيه).
+                    {shield.violationCount >= MAX_EXAM_STRIKES - 1
+                      ? "تحذير أخير! المخالفة القادمة ستؤدي إلى إنهاء وتسليم الاختبار تلقائياً فوراً."
+                      : `تم توثيق المخالفة تلقائياً لدى المعلّم (${shield.violationCount} من ${MAX_EXAM_STRIKES}).`}
                   </p>
                   <button
                     type="button"
@@ -513,7 +644,7 @@ const QuizModal = ({
                       void shield.enterFullscreen(modalRef.current);
                     }}
                   >
-                    العودة لاستكمال الاختبار
+                    العودة لوضع ملء الشاشة واستكمال الاختبار
                   </button>
                 </div>
               </div>
@@ -534,7 +665,11 @@ const QuizModal = ({
                   </span>
                 </div>
 
-                {result.passed ? (
+                {result.autoTerminatedBySecurity ? (
+                  <p className="auth-error">
+                    <IconAlert size={15} /> تم إنهاء وتسليم الاختبار تلقائياً بسبب تجاوز الحد الأقصى لمخالفات الأمان ({MAX_EXAM_STRIKES} مخالفات)، وتم توثيق السجل في تقرير المعلّم وولي الأمر.
+                  </p>
+                ) : result.passed ? (
                   <p className="form-feedback">
                     <IconCheckCircle size={15} /> أحسنت! لقد اجتزت الاختبار بنجاح وتم توثيق المحاولة في ملفك.
                   </p>
