@@ -69,6 +69,7 @@ const VideoPlayer = ({ driveFileId, studentEmail, studentPhone, videoTitle = "" 
   const [isCinemaFullscreen, setIsCinemaFullscreen] = useState(false);
   const [orientationMode, setOrientationMode] = useState<FullscreenOrientation>("landscape");
   const [isCinemaBarHidden, setIsCinemaBarHidden] = useState(false);
+  const [isScreenLocked, setIsScreenLocked] = useState(false);
   const [isMounted, setIsMounted] = useState(false);
   const [hasNativePlayer, setHasNativePlayer] = useState(false);
   const [frameScale, setFrameScale] = useState<FrameScaleBox | null>(null);
@@ -167,6 +168,7 @@ const VideoPlayer = ({ driveFileId, studentEmail, studentPhone, videoTitle = "" 
   const exitCinemaMode = useCallback(() => {
     setIsCinemaFullscreen(false);
     setIsCinemaBarHidden(false);
+    setIsScreenLocked(false);
     setOrientationMode("portrait");
 
     try {
@@ -250,7 +252,16 @@ const VideoPlayer = ({ driveFileId, studentEmail, studentPhone, videoTitle = "" 
     document.body.classList.add("video-cinema-open");
 
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
+      const target = event.target as HTMLElement | null;
+      const isTyping =
+        target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable);
+      if (isTyping) return;
+
+      if (event.key === "Escape" && !isScreenLocked) {
+        exitCinemaMode();
+      } else if (event.key.toLowerCase() === "l") {
+        setIsScreenLocked((prev) => !prev);
+      } else if (event.key.toLowerCase() === "f" && !isScreenLocked) {
         exitCinemaMode();
       }
     };
@@ -268,7 +279,7 @@ const VideoPlayer = ({ driveFileId, studentEmail, studentPhone, videoTitle = "" 
       window.removeEventListener("keydown", onKeyDown);
       delete window.__eduvaultExitVideoFullscreen;
     };
-  }, [isCinemaFullscreen, exitCinemaMode]);
+  }, [isCinemaFullscreen, isScreenLocked, exitCinemaMode]);
 
   useEffect(() => {
     return () => {
@@ -362,7 +373,18 @@ const VideoPlayer = ({ driveFileId, studentEmail, studentPhone, videoTitle = "" 
             onContextMenu={(event) => event.preventDefault()}
             onDragStart={(event) => event.preventDefault()}
           >
-            {isCinemaBarHidden ? (
+            {isScreenLocked ? (
+              <>
+                <div className="video-touch-lock-overlay" aria-label="الشاشة مقفلة لمنع اللمس غير المقصود" />
+                <button
+                  type="button"
+                  className="video-cinema-unlock-pill"
+                  onClick={() => setIsScreenLocked(false)}
+                >
+                  🔓 فتح قفل الشاشة
+                </button>
+              </>
+            ) : isCinemaBarHidden ? (
               <button
                 type="button"
                 className="video-cinema-restore-pill"
@@ -398,6 +420,15 @@ const VideoPlayer = ({ driveFileId, studentEmail, studentPhone, videoTitle = "" 
                     aria-pressed={orientationMode === "auto"}
                   >
                     <span>تلقائي</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className="video-orient-btn"
+                    onClick={() => setIsScreenLocked(true)}
+                    title="قفل اللمس لمنع الإيقاف غير المقصود (اختصار L)"
+                  >
+                    <span>🔒 قفل</span>
                   </button>
 
                   <button

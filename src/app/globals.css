@@ -5057,11 +5057,44 @@ body.video-cinema-open {
   font-size: 0.75rem;
   font-weight: 800;
   left: 10px;
-  min-height: 34px;
+  min-height: 36px;
   padding: 5px 12px;
   position: fixed;
   top: calc(10px + env(safe-area-inset-top, 0px));
   z-index: 100001;
+}
+
+.video-touch-lock-overlay {
+  background: transparent;
+  inset: 0;
+  position: fixed;
+  z-index: 100000;
+}
+
+.video-cinema-unlock-pill {
+  background: var(--lime);
+  border: 1px solid #0f231f;
+  border-radius: 999px;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
+  color: #0f231f;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 0.8rem;
+  font-weight: 800;
+  left: 12px;
+  min-height: 40px;
+  padding: 6px 14px;
+  position: fixed;
+  top: calc(12px + env(safe-area-inset-top, 0px));
+  z-index: 100002;
+}
+
+@media (hover: none) {
+  .video-expand-btn:hover,
+  .video-expand-btn--secondary:hover,
+  .video-expand-btn--exit:hover {
+    filter: none;
+  }
 }
 
 /* Adaptive Tablet Grid (768px - 1180px) */
