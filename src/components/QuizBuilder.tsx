@@ -77,6 +77,7 @@ const cloneQuestion = (source: QuestionDraft): QuestionDraft => ({
   correctAnswer: source.correctAnswer,
   points: source.points ?? 1,
   ...(source.explanation ? { explanation: source.explanation } : {}),
+  ...(source.explanationMedia ? { explanationMedia: source.explanationMedia.map((m) => ({ ...m })) } : {}),
   ...(source.questionMedia ? { questionMedia: source.questionMedia.map((m) => ({ ...m })) } : {}),
   ...(source.optionMedia
     ? {
@@ -142,6 +143,7 @@ const QuizBuilder = ({
   const [previewOverride, setPreviewOverride] = useState<{
     title: string;
     description?: string;
+    modelSolution?: string;
     passThreshold?: number;
     questions: QuizQuestion[];
   } | null>(null);
@@ -378,6 +380,14 @@ const QuizBuilder = ({
             key: crypto.randomUUID(),
             options: [...item.options],
             points: item.points ?? 1,
+            ...(item.explanationMedia
+              ? {
+                  explanationMedia: item.explanationMedia.map((m) => ({
+                    ...m,
+                    url: normalizeDriveImageUrl(m.url),
+                  })),
+                }
+              : {}),
             ...(item.questionMedia
               ? { questionMedia: item.questionMedia.map((m) => ({ ...m, url: normalizeDriveImageUrl(m.url) })) }
               : {}),
@@ -558,8 +568,12 @@ const QuizBuilder = ({
       const sessionIds = Object.values(cleanedSessionMap);
 
       const cleanedQuestions: QuizQuestion[] = questions.map(
-        ({ question, options, correctAnswer, questionMedia, optionMedia, points, explanation }) => {
+        ({ question, options, correctAnswer, questionMedia, optionMedia, points, explanation, explanationMedia }) => {
           const cleanQuestionMedia = (questionMedia ?? [])
+            .map((m) => ({ ...m, url: normalizeDriveImageUrl(m.url) }))
+            .filter((m) => Boolean(m.url));
+
+          const cleanExplanationMedia = (explanationMedia ?? [])
             .map((m) => ({ ...m, url: normalizeDriveImageUrl(m.url) }))
             .filter((m) => Boolean(m.url));
 
@@ -579,6 +593,7 @@ const QuizBuilder = ({
             correctAnswer,
             points: points ?? 1,
             ...(explanation?.trim() ? { explanation: explanation.trim() } : {}),
+            ...(cleanExplanationMedia.length > 0 ? { explanationMedia: cleanExplanationMedia } : {}),
             ...(cleanQuestionMedia.length > 0 ? { questionMedia: cleanQuestionMedia } : {}),
             ...(Object.keys(cleanOptionMedia).length > 0 ? { optionMedia: cleanOptionMedia } : {}),
           };
@@ -741,6 +756,7 @@ const QuizBuilder = ({
                         setPreviewOverride({
                           title: item.title || "اختبار بلا عنوان",
                           description: item.description,
+                          modelSolution: item.modelSolution,
                           passThreshold: item.passThreshold,
                           questions: item.questions,
                         });
@@ -885,6 +901,7 @@ const QuizBuilder = ({
                         setPreviewOverride({
                           title: q.title,
                           description: q.description,
+                          modelSolution: q.modelSolution,
                           passThreshold: q.passThreshold,
                           questions: q.questions,
                         });
@@ -1446,17 +1463,28 @@ const QuizBuilder = ({
                 </div>
               </div>
 
-              <label className="field" style={{ marginTop: 10 }}>
-                <span>الحل النموذجي / خطوات الحل لهذا السؤال (اختياري — يدعم معادلات $...$ ويظهر بعد إنهاء الاختبار)</span>
-                <input
+              <div style={{ marginTop: 10 }}>
+                <MathInlineField
+                  label="الحل النموذجي وخطوات الحل (معادلات / جداول / أشكال — يظهر للطالب بعد إنهاء الاختبار)"
                   value={question.explanation ?? ""}
-                  onChange={(event) => updateQuestion(question.key, { explanation: event.target.value })}
-                  placeholder="مثال: بتطبيق قاعدة القوة $f'(x)=3x^2-2$ ثم التعويض عند $x=1$"
-                  dir="rtl"
-                  lang="ar"
-                  className="arabic-text-field"
+                  onChange={(value) => updateQuestion(question.key, { explanation: value })}
+                  media={question.explanationMedia ?? []}
+                  onAddMedia={(media) =>
+                    updateQuestion(question.key, {
+                      explanationMedia: [...(question.explanationMedia ?? []), media],
+                    })
+                  }
+                  onRemoveMedia={(index) =>
+                    updateQuestion(question.key, {
+                      explanationMedia: (question.explanationMedia ?? []).filter(
+                        (_, itemIndex) => itemIndex !== index,
+                      ),
+                    })
+                  }
+                  placeholder="مثال: الخطوة 1: نشتق باستخدام قاعدة القوة $f'(x)=3x^2-2$ ..."
+                  driveFolderId={activeStudentDriveFolderId}
                 />
-              </label>
+              </div>
             </article>
           );
         })}
@@ -1512,6 +1540,7 @@ const QuizBuilder = ({
         <QuizPreviewModal
           title={previewOverride?.title ?? title}
           description={previewOverride?.description ?? description}
+          modelSolution={previewOverride?.modelSolution ?? modelSolution}
           passThreshold={previewOverride?.passThreshold ?? passThreshold}
           questions={previewOverride?.questions ?? questions}
           onClose={() => {

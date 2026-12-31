@@ -7,12 +7,20 @@ import type { QuizQuestion } from "@/types";
 interface QuizPreviewModalProps {
   title: string;
   description?: string;
+  modelSolution?: string;
   passThreshold?: number;
   questions: QuizQuestion[];
   onClose: () => void;
 }
 
-const QuizPreviewModal = ({ title, description, passThreshold, questions, onClose }: QuizPreviewModalProps) => {
+const QuizPreviewModal = ({
+  title,
+  description,
+  modelSolution,
+  passThreshold,
+  questions,
+  onClose,
+}: QuizPreviewModalProps) => {
   const totalPoints = questions.reduce((sum, q) => sum + (q.points ?? 1), 0);
 
   return (
@@ -33,9 +41,26 @@ const QuizPreviewModal = ({ title, description, passThreshold, questions, onClos
         </header>
 
         {description && (
-          <p className="linked-student-context" style={{ marginBottom: 16 }}>
+          <p className="linked-student-context" style={{ marginBottom: 12 }}>
             {description}
           </p>
+        )}
+
+        {modelSolution && (
+          <div className="model-solution-general" style={{ marginBottom: 14 }}>
+            <strong>ملخص وقوانين الحل النموذجي للاختبار:</strong>
+            <div className="model-solution-steps">
+              {modelSolution
+                .split("\n")
+                .map((l) => l.trim())
+                .filter(Boolean)
+                .map((line, i) => (
+                  <div key={i} className="model-solution-step-line">
+                    <MathText content={line} />
+                  </div>
+                ))}
+            </div>
+          </div>
         )}
 
         <div className="quiz-form">
@@ -79,6 +104,32 @@ const QuizPreviewModal = ({ title, description, passThreshold, questions, onClos
                   </label>
                 );
               })}
+              {(question.explanation || (question.explanationMedia && question.explanationMedia.length > 0)) && (
+                <div className="model-solution-explanation" style={{ marginTop: 10 }}>
+                  <strong>الحل النموذجي المفصّل:</strong>
+                  {question.explanation && (
+                    <div className="model-solution-steps">
+                      {question.explanation
+                        .split("\n")
+                        .map((l) => l.trim())
+                        .filter(Boolean)
+                        .map((line, lIdx) => (
+                          <div key={lIdx} className="model-solution-step-line">
+                            <MathText content={line} />
+                          </div>
+                        ))}
+                    </div>
+                  )}
+                  {(question.explanationMedia ?? []).map((media, mIdx) => (
+                    <img
+                      key={`${media.url}-${mIdx}`}
+                      src={normalizeDriveImageUrl(media.url)}
+                      alt={media.label || "شكل أو جدول الحل النموذجي"}
+                      className="quiz-media model-solution-media"
+                    />
+                  ))}
+                </div>
+              )}
             </fieldset>
           ))}
           {questions.length === 0 && <p className="empty-state">لا توجد أسئلة لعرضها بعد.</p>}

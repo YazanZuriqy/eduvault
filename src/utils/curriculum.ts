@@ -585,6 +585,7 @@ const normalizeSingleQuiz = (raw: unknown, idx: number): { quiz?: NormalizedImpo
     }
 
     const explanation = typeof q.explanation === "string" && q.explanation.trim() ? q.explanation.trim() : undefined;
+    const explanationMedia = sanitizeMediaList(q.explanationMedia);
 
     questions.push({
       question: prompt,
@@ -592,6 +593,7 @@ const normalizeSingleQuiz = (raw: unknown, idx: number): { quiz?: NormalizedImpo
       correctAnswer,
       points,
       ...(explanation ? { explanation } : {}),
+      ...(explanationMedia ? { explanationMedia } : {}),
       ...(questionMedia ? { questionMedia } : {}),
       ...(optionMedia ? { optionMedia } : {}),
     });
@@ -683,6 +685,7 @@ export const serializeQuizForExport = (quiz: Partial<QuizDoc>) => ({
     correctAnswer: q.correctAnswer,
     points: q.points ?? 1,
     ...(q.explanation?.trim() ? { explanation: q.explanation.trim() } : {}),
+    ...(q.explanationMedia?.length ? { explanationMedia: q.explanationMedia } : {}),
     ...(q.questionMedia?.length ? { questionMedia: q.questionMedia } : {}),
     ...(q.optionMedia && Object.keys(q.optionMedia).length > 0 ? { optionMedia: q.optionMedia } : {}),
   })),

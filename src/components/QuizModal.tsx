@@ -557,10 +557,30 @@ const QuizModal = ({ sessionId, quizId, studentId, initialViewMode = "take", onC
                           ))}
                         </div>
 
-                        {question.explanation && (
+                        {(question.explanation || (question.explanationMedia && question.explanationMedia.length > 0)) && (
                           <div className="model-solution-explanation">
-                            <strong>خطوات الحل النموذجي:</strong>{" "}
-                            <MathText content={question.explanation} />
+                            <strong>خطوات الحل النموذجي:</strong>
+                            {question.explanation && (
+                              <div className="model-solution-steps">
+                                {question.explanation
+                                  .split("\n")
+                                  .map((line) => line.trim())
+                                  .filter(Boolean)
+                                  .map((line, lineIdx) => (
+                                    <div key={lineIdx} className="model-solution-step-line">
+                                      <MathText content={line} />
+                                    </div>
+                                  ))}
+                              </div>
+                            )}
+                            {(question.explanationMedia ?? []).map((media, mIdx) => (
+                              <img
+                                key={`${media.url}-${mIdx}`}
+                                src={normalizeDriveImageUrl(media.url)}
+                                alt={media.label || "شكل أو جدول توضيحي للحل النموذجي"}
+                                className="quiz-media model-solution-media"
+                              />
+                            ))}
                           </div>
                         )}
                       </div>

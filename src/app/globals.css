@@ -4428,3 +4428,26 @@ textarea:focus-visible {
 .parent-quiz-report-wrap .parent-section-title {
   color: var(--ink);
 }
+
+.model-solution-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.model-solution-step-line {
+  padding: 5px 10px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.85);
+  border-inline-start: 3px solid var(--forest);
+  line-height: 1.75;
+}
+
+.model-solution-media {
+  margin-top: 10px;
+  max-height: 280px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: #ffffff;
+}

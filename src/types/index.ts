@@ -145,6 +145,8 @@ export interface QuizQuestion {
   points?: number;
   // الحل النموذجي / خطوات الحل التفصيلية للسؤال (تظهر للطالب فقط بعد إنهاء الاختبار).
   explanation?: string;
+  // أشكال وجداول ورسوم توضيحية مرفقة بالحل النموذجي للسؤال (جدول إشارة، قسمة تركيبية، منحنى...).
+  explanationMedia?: QuizMedia[];
 }
 
 export interface QuizDoc {
