@@ -73,22 +73,30 @@ const QuizPreviewModal = ({
                   <span className="quiz-question-points">{question.points} نقاط</span>
                 )}
               </legend>
-              {(question.questionMedia ?? []).map((media, mediaIndex) => (
-                <img
-                  key={`${media.url}-${mediaIndex}`}
-                  src={normalizeDriveImageUrl(media.url)}
-                  alt="شكل توضيحي للسؤال"
-                  className="quiz-media"
-                />
-              ))}
+              {(question.questionMedia ?? []).length > 0 && (
+                <div className={(question.questionMedia ?? []).length > 1 ? "quiz-media-grid" : ""}>
+                  {(question.questionMedia ?? []).map((media, mediaIndex) => (
+                    <img
+                      key={`${media.url}-${mediaIndex}`}
+                      src={normalizeDriveImageUrl(media.url)}
+                      alt={media.label || "شكل توضيحي للسؤال"}
+                      className="quiz-media"
+                    />
+                  ))}
+                </div>
+              )}
               {question.options.map((option, optionIndex) => {
                 const isCorrect = Boolean(option) && option === question.correctAnswer;
+                const optLetter = String.fromCharCode(97 + optionIndex);
                 return (
                   <label
                     key={optionIndex}
                     className={isCorrect ? "role-option preview-correct-option" : "role-option"}
                   >
                     <input type="radio" checked={isCorrect} readOnly disabled />
+                    <span className="quiz-option-letter" dir="ltr">
+                      {optLetter})
+                    </span>
                     <span className="quiz-option-content">
                       <MathText content={option || "—"} />
                       {(question.optionMedia?.[String(optionIndex)] ?? []).map((media, mediaIndex) => (

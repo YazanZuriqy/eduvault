@@ -4661,6 +4661,25 @@ textarea:focus-visible {
   gap: 3px;
 }
 
+.quiz-media-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+  align-items: start;
+  margin: 8px 0;
+}
+
+.quiz-option-letter {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  font-weight: 800;
+  color: var(--forest);
+  font-size: 0.9rem;
+  flex-shrink: 0;
+}
+
 @media print {
   .no-print-protected,
   .video-player-shell {
