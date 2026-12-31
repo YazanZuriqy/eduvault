@@ -2180,7 +2180,11 @@ textarea:focus-visible {
 .video-player-shell video,
 .video-player-frame {
   border: 0;
+  display: block;
   height: 100%;
+  left: 0;
+  position: absolute;
+  top: 0;
   width: 100%;
 }
 
@@ -5043,6 +5047,23 @@ body.video-cinema-open {
   width: 100%;
 }
 
+.video-cinema-restore-pill {
+  background: rgba(10, 24, 21, 0.78);
+  border: 1px solid rgba(212, 239, 88, 0.55);
+  border-radius: 999px;
+  color: var(--lime);
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 0.75rem;
+  font-weight: 800;
+  left: 10px;
+  min-height: 34px;
+  padding: 5px 12px;
+  position: fixed;
+  top: calc(10px + env(safe-area-inset-top, 0px));
+  z-index: 100001;
+}
+
 /* Adaptive Tablet Grid (768px - 1180px) */
 @media (min-width: 768px) and (max-width: 1180px) {
   .session-list {
@@ -5318,8 +5339,8 @@ body.video-cinema-open {
   }
 
   .video-player-stage .video-player-shell {
-    aspect-ratio: 16 / 10;
-    min-height: 215px;
+    aspect-ratio: 16 / 9;
+    min-height: 205px;
   }
 
   .video-player-toolbar {

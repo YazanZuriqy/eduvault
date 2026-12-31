@@ -3,6 +3,7 @@ package io.github.yazanzuriqy.eduvault;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.assist.AssistContent;
+import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.content.res.Configuration;
 import android.graphics.Color;
@@ -456,6 +457,26 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void exitVideoFullscreen() {
             runOnUiThread(() -> exitImmersiveVideo());
+        }
+
+        @JavascriptInterface
+        public void openNativeVideoPlayer(
+                String fileId,
+                String title,
+                String studentEmail,
+                String studentPhone,
+                String orientationMode
+        ) {
+            runOnUiThread(() -> {
+                if (fileId == null || fileId.trim().isEmpty()) return;
+                Intent intent = new Intent(MainActivity.this, SecureVideoActivity.class);
+                intent.putExtra(SecureVideoActivity.EXTRA_FILE_ID, fileId.trim());
+                intent.putExtra(SecureVideoActivity.EXTRA_TITLE, title != null ? title : "");
+                intent.putExtra(SecureVideoActivity.EXTRA_EMAIL, studentEmail != null ? studentEmail : "");
+                intent.putExtra(SecureVideoActivity.EXTRA_PHONE, studentPhone != null ? studentPhone : "");
+                intent.putExtra(SecureVideoActivity.EXTRA_ORIENTATION, orientationMode != null ? orientationMode : "landscape");
+                startActivity(intent);
+            });
         }
     }
 

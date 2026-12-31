@@ -10,11 +10,18 @@ interface VideoPlayerProps {
   driveFileId: string;
   studentEmail: string;
   studentPhone: string;
+  videoTitle?: string;
 }
 
 interface WatermarkPosition {
   top: number;
   left: number;
+}
+
+interface FrameScaleBox {
+  scale: number;
+  width: number;
+  height: number;
 }
 
 type FullscreenOrientation = "portrait" | "landscape" | "auto";
@@ -23,6 +30,13 @@ interface AndroidBridge {
   enterVideoFullscreen?: (orientationMode?: string) => void;
   setVideoOrientation?: (orientationMode: string) => void;
   exitVideoFullscreen?: () => void;
+  openNativeVideoPlayer?: (
+    fileId: string,
+    title: string,
+    studentEmail: string,
+    studentPhone: string,
+    orientationMode: string,
+  ) => void;
 }
 
 declare global {
@@ -31,6 +45,8 @@ declare global {
     __eduvaultExitVideoFullscreen?: () => boolean;
   }
 }
+
+const MIN_UNCLIPPED_PLAYER_WIDTH = 580;
 
 const getClockStamp = (): string => {
   try {
@@ -44,14 +60,20 @@ const getClockStamp = (): string => {
   }
 };
 
-// يعرض فيديو Google Drive مع درع حماية متعددة الطبقات + مشغّل ملء شاشة معزول عبر React Portal
-// مع تحكّم كامل للمستخدم بالاتجاه (عمودي / أفقي / تلقائي) دون التأثير على ترتيب أو عرض عناصر التطبيق الخلفية.
-const VideoPlayer = ({ driveFileId, studentEmail, studentPhone }: VideoPlayerProps) => {
+// يعرض فيديو Google Drive مع درع حماية متعددة الطبقات:
+// - داخل تطبيق أندرويد (v1.0.5+): يفتح مشغّل SecureVideoActivity الأصلي النظيف (بصمة سطح مكتب تمنع بقاء الأزرار وسط الفيديو وتُظهر كافة إعدادات السرعة والجودة دون اقتصاص، مع شريط علوي يختفي تلقائياً وخيار عمودي/أفقي/تلقائي).
+// - في الوضع المضمّن والويب والآيفون: يطبّق تحجيماً افتراضياً ذكياً (580px حد أدنى) على الشاشات الضيقة حتى لا تُقتَص أزرار المشغّل أو قائمة الإعدادات أبداً.
+const VideoPlayer = ({ driveFileId, studentEmail, studentPhone, videoTitle = "" }: VideoPlayerProps) => {
   const [watermark, setWatermark] = useState<WatermarkPosition>({ top: 14, left: 14 });
   const [clockStamp, setClockStamp] = useState<string>("");
   const [isCinemaFullscreen, setIsCinemaFullscreen] = useState(false);
-  const [orientationMode, setOrientationMode] = useState<FullscreenOrientation>("portrait");
+  const [orientationMode, setOrientationMode] = useState<FullscreenOrientation>("landscape");
+  const [isCinemaBarHidden, setIsCinemaBarHidden] = useState(false);
   const [isMounted, setIsMounted] = useState(false);
+  const [hasNativePlayer, setHasNativePlayer] = useState(false);
+  const [frameScale, setFrameScale] = useState<FrameScaleBox | null>(null);
+
+  const shellRef = useRef<HTMLDivElement | null>(null);
   const savedScrollYRef = useRef<number>(0);
   const fileId = extractDriveFileId(driveFileId);
 
@@ -65,7 +87,35 @@ const VideoPlayer = ({ driveFileId, studentEmail, studentPhone }: VideoPlayerPro
 
   useEffect(() => {
     setIsMounted(true);
+    setHasNativePlayer(Boolean(window.EduVaultAndroid?.openNativeVideoPlayer));
   }, []);
+
+  // تحجيم ذكي لإطار Google Drive على الشاشات الضيقة (< 580px) لمنع اقتصاص أزرار الجودة والسرعة وشريط التقديم
+  useEffect(() => {
+    const el = shellRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+
+    const updateScale = () => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+
+      if (rect.width < MIN_UNCLIPPED_PLAYER_WIDTH) {
+        const scale = rect.width / MIN_UNCLIPPED_PLAYER_WIDTH;
+        setFrameScale({
+          scale,
+          width: MIN_UNCLIPPED_PLAYER_WIDTH,
+          height: Math.ceil(rect.height / scale),
+        });
+      } else {
+        setFrameScale(null);
+      }
+    };
+
+    updateScale();
+    const observer = new ResizeObserver(updateScale);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [isCinemaFullscreen, isMounted]);
 
   // تحريك العلامة المائية وتحديث الساعة كل 25–38 ثانية لردع التصوير الخارجي وقص الشاشة.
   useEffect(() => {
@@ -84,7 +134,6 @@ const VideoPlayer = ({ driveFileId, studentEmail, studentPhone }: VideoPlayerPro
   const applyOrientation = useCallback((mode: FullscreenOrientation) => {
     setOrientationMode(mode);
 
-    // 1) تطبيق الاتجاه الأصلي على تطبيق أندرويد (الأكثر استقراراً وسلاسة)
     if (window.EduVaultAndroid) {
       try {
         if (window.EduVaultAndroid.setVideoOrientation) {
@@ -98,7 +147,6 @@ const VideoPlayer = ({ driveFileId, studentEmail, studentPhone }: VideoPlayerPro
       return;
     }
 
-    // 2) في متصفحات الويب العادية خارج التطبيق
     try {
       const orientation = screen.orientation as ScreenOrientation & {
         lock?: (lockType: string) => Promise<void>;
@@ -118,6 +166,7 @@ const VideoPlayer = ({ driveFileId, studentEmail, studentPhone }: VideoPlayerPro
 
   const exitCinemaMode = useCallback(() => {
     setIsCinemaFullscreen(false);
+    setIsCinemaBarHidden(false);
     setOrientationMode("portrait");
 
     try {
@@ -133,7 +182,6 @@ const VideoPlayer = ({ driveFileId, studentEmail, studentPhone }: VideoPlayerPro
       // تجاهل
     }
 
-    // استعادة موضع التمرير الدقيق في الصفحة الخلفية بعد العودة
     const targetY = savedScrollYRef.current;
     window.requestAnimationFrame(() => {
       window.scrollTo({ top: targetY, behavior: "auto" });
@@ -141,9 +189,26 @@ const VideoPlayer = ({ driveFileId, studentEmail, studentPhone }: VideoPlayerPro
   }, []);
 
   const enterCinemaMode = useCallback(
-    (initialMode: FullscreenOrientation = "portrait") => {
+    (initialMode: FullscreenOrientation = "landscape") => {
+      // داخل تطبيق أندرويد (v1.0.5+): تشغيل المشغّل الأصلي المعزول SecureVideoActivity مباشرة
+      if (window.EduVaultAndroid?.openNativeVideoPlayer) {
+        try {
+          window.EduVaultAndroid.openNativeVideoPlayer(
+            fileId,
+            videoTitle,
+            studentEmail,
+            studentPhone,
+            initialMode,
+          );
+          return;
+        } catch {
+          // نتابع للبديل المضمّن إن تعذر الاستدعاء
+        }
+      }
+
       savedScrollYRef.current = window.scrollY;
       setOrientationMode(initialMode);
+      setIsCinemaBarHidden(false);
       setIsCinemaFullscreen(true);
 
       if (window.EduVaultAndroid) {
@@ -155,7 +220,6 @@ const VideoPlayer = ({ driveFileId, studentEmail, studentPhone }: VideoPlayerPro
         return;
       }
 
-      // في المتصفح نطبّق اتجاه الشاشة فقط دون استدعاء requestFullscreen المتعارض مع تخطيط الصفحة
       try {
         const orientation = screen.orientation as ScreenOrientation & {
           lock?: (lockType: string) => Promise<void>;
@@ -172,10 +236,9 @@ const VideoPlayer = ({ driveFileId, studentEmail, studentPhone }: VideoPlayerPro
         // تجاهل
       }
     },
-    [],
+    [fileId, studentEmail, studentPhone, videoTitle],
   );
 
-  // ربط زر الرجوع في أندرويد + مفتاح Escape + قفل تمرير الصفحة الخلفية دون تغيير أبعادها
   useEffect(() => {
     if (!isCinemaFullscreen) {
       document.documentElement.classList.remove("video-cinema-open");
@@ -221,12 +284,22 @@ const VideoPlayer = ({ driveFileId, studentEmail, studentPhone }: VideoPlayerPro
 
   const identityStamp = `${studentEmail} · ${studentPhone}`;
 
+  const iframeInlineStyle = frameScale
+    ? {
+        width: `${frameScale.width}px`,
+        height: `${frameScale.height}px`,
+        transform: `scale(${frameScale.scale})`,
+        transformOrigin: "top left",
+      }
+    : undefined;
+
   const renderVideoSurface = () => (
-    <div className="video-player-shell">
+    <div ref={shellRef} className="video-player-shell">
       <iframe
         className={shield.isShielded ? "video-player-frame video-player-frame--shielded" : "video-player-frame"}
+        style={iframeInlineStyle}
         src={`https://drive.google.com/file/d/${fileId}/preview`}
-        title="جلسة الفيديو"
+        title={videoTitle || "جلسة الفيديو"}
         allow="autoplay; fullscreen"
         allowFullScreen
       />
@@ -278,7 +351,6 @@ const VideoPlayer = ({ driveFileId, studentEmail, studentPhone }: VideoPlayerPro
     </div>
   );
 
-  // طبقة ملء الشاشة المعزولة تماماً في document.body عبر Portal كي لا تغيّر ترتيب أي عنصر في الصفحة الخلفية
   const cinemaPortal =
     isCinemaFullscreen && isMounted
       ? createPortal(
@@ -290,72 +362,62 @@ const VideoPlayer = ({ driveFileId, studentEmail, studentPhone }: VideoPlayerPro
             onContextMenu={(event) => event.preventDefault()}
             onDragStart={(event) => event.preventDefault()}
           >
-            <div className="video-cinema-topbar">
-              <div className="video-orientation-group" role="group" aria-label="اختيار اتجاه الشاشة">
-                <button
-                  type="button"
-                  className={
-                    orientationMode === "portrait"
-                      ? "video-orient-btn active"
-                      : "video-orient-btn"
-                  }
-                  onClick={() => applyOrientation("portrait")}
-                  aria-pressed={orientationMode === "portrait"}
-                >
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
-                    <rect x="6" y="2" width="12" height="20" rx="2" />
-                  </svg>
-                  <span>عمودي</span>
-                </button>
-
-                <button
-                  type="button"
-                  className={
-                    orientationMode === "landscape"
-                      ? "video-orient-btn active"
-                      : "video-orient-btn"
-                  }
-                  onClick={() => applyOrientation("landscape")}
-                  aria-pressed={orientationMode === "landscape"}
-                >
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
-                    <rect x="2" y="6" width="20" height="12" rx="2" />
-                  </svg>
-                  <span>أفقي (التفاف)</span>
-                </button>
-
-                <button
-                  type="button"
-                  className={
-                    orientationMode === "auto"
-                      ? "video-orient-btn active"
-                      : "video-orient-btn"
-                  }
-                  onClick={() => applyOrientation("auto")}
-                  aria-pressed={orientationMode === "auto"}
-                >
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
-                    <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
-                    <path d="M3 3v5h5" />
-                    <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
-                    <path d="M16 16h5v5" />
-                  </svg>
-                  <span>تلقائي</span>
-                </button>
-              </div>
-
+            {isCinemaBarHidden ? (
               <button
                 type="button"
-                className="video-expand-btn video-expand-btn--exit"
-                onClick={exitCinemaMode}
+                className="video-cinema-restore-pill"
+                onClick={() => setIsCinemaBarHidden(false)}
               >
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" aria-hidden="true">
-                  <path d="M18 6 6 18" />
-                  <path d="m6 6 12 12" />
-                </svg>
-                <span>خروج</span>
+                ⚙ أدوات الشاشة
               </button>
-            </div>
+            ) : (
+              <div className="video-cinema-topbar">
+                <div className="video-orientation-group" role="group" aria-label="اختيار اتجاه الشاشة">
+                  <button
+                    type="button"
+                    className={orientationMode === "portrait" ? "video-orient-btn active" : "video-orient-btn"}
+                    onClick={() => applyOrientation("portrait")}
+                    aria-pressed={orientationMode === "portrait"}
+                  >
+                    <span>عمودي</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className={orientationMode === "landscape" ? "video-orient-btn active" : "video-orient-btn"}
+                    onClick={() => applyOrientation("landscape")}
+                    aria-pressed={orientationMode === "landscape"}
+                  >
+                    <span>أفقي (التفاف)</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className={orientationMode === "auto" ? "video-orient-btn active" : "video-orient-btn"}
+                    onClick={() => applyOrientation("auto")}
+                    aria-pressed={orientationMode === "auto"}
+                  >
+                    <span>تلقائي</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className="video-orient-btn"
+                    onClick={() => setIsCinemaBarHidden(true)}
+                  >
+                    <span>إخفاء الشريط</span>
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  className="video-expand-btn video-expand-btn--exit"
+                  onClick={exitCinemaMode}
+                >
+                  <span>✕ خروج</span>
+                </button>
+              </div>
+            )}
 
             <div className="video-cinema-body">{renderVideoSurface()}</div>
           </div>,
@@ -370,25 +432,18 @@ const VideoPlayer = ({ driveFileId, studentEmail, studentPhone }: VideoPlayerPro
         onContextMenu={(event) => event.preventDefault()}
         onDragStart={(event) => event.preventDefault()}
       >
-        {/* شريط التحكم أعلى الفيديو — يتيح للطالب اختيار ملء الشاشة عمودياً أو أفقياً مباشرة */}
+        {/* شريط التحكم أعلى الفيديو — يتيح فتح المشغّل الاحترافي المريح عمودياً أو أفقياً مباشرة */}
         <div className="video-player-toolbar">
           <span className="video-toolbar-status">
             <IconEye size={13} />
-            <span>بث محمي بعلامة مائية</span>
+            <span>
+              {hasNativePlayer
+                ? "لأفضل وضوح وتحكم بالسرعة والجودة، افتح المشغّل الكامل"
+                : "بث محمي بعلامة مائية"}
+            </span>
           </span>
 
           <div className="video-toolbar-actions">
-            <button
-              type="button"
-              className="video-expand-btn video-expand-btn--secondary"
-              onClick={() => enterCinemaMode("portrait")}
-            >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
-                <rect x="6" y="2" width="12" height="20" rx="2" />
-              </svg>
-              <span>ملء الشاشة (عمودي)</span>
-            </button>
-
             <button
               type="button"
               className="video-expand-btn"
@@ -397,7 +452,18 @@ const VideoPlayer = ({ driveFileId, studentEmail, studentPhone }: VideoPlayerPro
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
                 <rect x="2" y="6" width="20" height="12" rx="2" />
               </svg>
-              <span>ملء الشاشة (أفقي)</span>
+              <span>{hasNativePlayer ? "مشغّل كامل (أفقي)" : "ملء الشاشة (أفقي)"}</span>
+            </button>
+
+            <button
+              type="button"
+              className="video-expand-btn video-expand-btn--secondary"
+              onClick={() => enterCinemaMode("portrait")}
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
+                <rect x="6" y="2" width="12" height="20" rx="2" />
+              </svg>
+              <span>{hasNativePlayer ? "مشغّل كامل (عمودي)" : "ملء الشاشة (عمودي)"}</span>
             </button>
           </div>
         </div>

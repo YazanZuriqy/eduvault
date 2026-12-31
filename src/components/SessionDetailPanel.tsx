@@ -162,7 +162,12 @@ const SessionDetailPanel = ({
 
       {session.description && <p className="linked-student-context">{session.description}</p>}
 
-      <VideoPlayer driveFileId={session.driveFileId} studentEmail={studentEmail} studentPhone={studentPhone} />
+      <VideoPlayer
+        driveFileId={session.driveFileId}
+        studentEmail={studentEmail}
+        studentPhone={studentPhone}
+        videoTitle={session.videoTitle}
+      />
 
       <div className="player-actions">
         <button

@@ -102,8 +102,8 @@ $UnalignedApk = Join-Path $OutDir "app-unaligned.apk"
     --manifest (Join-Path $SrcMain "AndroidManifest.xml") `
     --min-sdk-version 23 `
     --target-sdk-version 34 `
-    --version-code 4 `
-    --version-name "1.0.4" `
+    --version-code 5 `
+    --version-name "1.0.5" `
     --java $GenDir `
     -o $UnalignedApk `
     (Join-Path $ResFlatDir "resources.zip")
