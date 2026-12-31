@@ -348,9 +348,16 @@ const StudentDashboardPage = () => {
 
   if (isLoading || userDoc?.role !== "student") {
     return (
-      <main className="dashboard-shell">
+      <main className="dashboard-shell" aria-busy="true" aria-label="جارٍ تحميل لوحة الطالب">
+        <div className="skeleton-topbar" />
         <div className="studio-container">
-          <p className="empty-state">جارٍ التحقق من الصلاحيات...</p>
+          <div className="skeleton-card skeleton-card--hero" />
+          <div className="skeleton-card skeleton-card--bar" />
+          <div className="skeleton-stack">
+            <div className="skeleton-card skeleton-card--row" />
+            <div className="skeleton-card skeleton-card--row" />
+            <div className="skeleton-card skeleton-card--row" />
+          </div>
         </div>
       </main>
     );

@@ -4,6 +4,7 @@ import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.assist.AssistContent;
 import android.content.pm.ActivityInfo;
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.net.Uri;
@@ -128,8 +129,9 @@ public class MainActivity extends Activity {
         settings.setDomStorageEnabled(true);
         settings.setDatabaseEnabled(true);
         settings.setMediaPlaybackRequiresUserGesture(false);
-        settings.setLoadWithOverviewMode(true);
+        settings.setLoadWithOverviewMode(false);
         settings.setUseWideViewPort(true);
+        settings.setSupportZoom(false);
         settings.setBuiltInZoomControls(false);
         settings.setDisplayZoomControls(false);
         settings.setSupportMultipleWindows(false);
@@ -138,6 +140,7 @@ public class MainActivity extends Activity {
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
         settings.setCacheMode(WebSettings.LOAD_DEFAULT);
         settings.setTextZoom(100);
+        view.setInitialScale(0);
 
         // الإبقاء على بصمة متصفح حديث لضمان عمل Google Drive و Firebase Auth + وسم التطبيق الآمن
         String defaultUa = settings.getUserAgentString();
@@ -362,6 +365,18 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        enforceHardwareScreenSecurity();
+        if (rootLayout != null) {
+            rootLayout.requestLayout();
+        }
+        if (webView != null) {
+            webView.requestLayout();
+        }
+    }
+
+    @Override
     public void onBackPressed() {
         if (customFullscreenView != null) {
             hideCustomFullscreenView();
@@ -372,7 +387,7 @@ public class MainActivity extends Activity {
                     "if (window.__eduvaultExitVideoFullscreen) { window.__eduvaultExitVideoFullscreen(); }",
                     null
             );
-            exitImmersiveLandscape();
+            exitImmersiveVideo();
             return;
         }
         if (webView != null && webView.canGoBack()) {
@@ -382,9 +397,19 @@ public class MainActivity extends Activity {
         super.onBackPressed();
     }
 
-    private void enterImmersiveLandscape() {
+    private void applyOrientationMode(String mode) {
+        if ("landscape".equalsIgnoreCase(mode)) {
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+        } else if ("auto".equalsIgnoreCase(mode)) {
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR);
+        } else {
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+        }
+    }
+
+    private void enterImmersiveVideo(String mode) {
         isWebVideoFullscreen = true;
-        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+        applyOrientationMode(mode);
         getWindow().getDecorView().setSystemUiVisibility(
                 View.SYSTEM_UI_FLAG_FULLSCREEN
                         | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
@@ -396,22 +421,41 @@ public class MainActivity extends Activity {
         enforceHardwareScreenSecurity();
     }
 
-    private void exitImmersiveLandscape() {
+    private void exitImmersiveVideo() {
         isWebVideoFullscreen = false;
         setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
         enforceHardwareScreenSecurity();
+        if (rootLayout != null) {
+            rootLayout.post(() -> {
+                rootLayout.requestLayout();
+                if (webView != null) webView.requestLayout();
+            });
+        }
     }
 
     private final class EduVaultJsBridge {
         @JavascriptInterface
         public void enterVideoFullscreen() {
-            runOnUiThread(() -> enterImmersiveLandscape());
+            runOnUiThread(() -> enterImmersiveVideo("portrait"));
+        }
+
+        @JavascriptInterface
+        public void enterVideoFullscreen(String orientationMode) {
+            runOnUiThread(() -> enterImmersiveVideo(orientationMode));
+        }
+
+        @JavascriptInterface
+        public void setVideoOrientation(String orientationMode) {
+            runOnUiThread(() -> {
+                applyOrientationMode(orientationMode);
+                enforceHardwareScreenSecurity();
+            });
         }
 
         @JavascriptInterface
         public void exitVideoFullscreen() {
-            runOnUiThread(() -> exitImmersiveLandscape());
+            runOnUiThread(() -> exitImmersiveVideo());
         }
     }
 
@@ -499,9 +543,9 @@ public class MainActivity extends Activity {
                             ViewGroup.LayoutParams.MATCH_PARENT
                     )
             );
-            // إبقاء ستار الحماية فوق الفيديو حتى في وضع ملء الشاشة
+            // إبقاء ستار الحماية فوق الفيديو واحترام دوران الهاتف بحرية في وضع ملء الشاشة الأصلي
             privacyOverlay.bringToFront();
-            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR);
             getWindow().getDecorView().setSystemUiVisibility(
                     View.SYSTEM_UI_FLAG_FULLSCREEN
                             | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
