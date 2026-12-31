@@ -133,7 +133,36 @@ const QuizAnalyticsReport = ({
             عدد الأخطاء في هذه المحاولة: <strong>{wrongQuestions.length}</strong> من{" "}
             {activeAttempt.questionResults.length} سؤال
           </span>
+          {typeof activeAttempt.securityViolationsCount === "number" && (
+            <span
+              className={
+                activeAttempt.securityViolationsCount > 0
+                  ? "status-pill security-badge-warn"
+                  : "status-pill security-badge-ok"
+              }
+            >
+              <IconAlert size={12} />
+              <span>
+                {activeAttempt.securityViolationsCount === 0
+                  ? "نزاهة الاختبار: سليم (0 تنبيهات)"
+                  : `تنبيهات أمان: ${activeAttempt.securityViolationsCount}`}
+              </span>
+            </span>
+          )}
         </div>
+
+        {Array.isArray(activeAttempt.securityEvents) && activeAttempt.securityEvents.length > 0 && (
+          <div className="security-events-box">
+            <strong>
+              <IconAlert size={13} /> سجل تنبيهات الأمان المرصودة أثناء المحاولة ({activeAttempt.securityEvents.length}):
+            </strong>
+            <ul>
+              {activeAttempt.securityEvents.map((ev, idx) => (
+                <li key={idx}>{ev}</li>
+              ))}
+            </ul>
+          </div>
+        )}
 
         {/* Wrong questions review list */}
         {wrongQuestions.length === 0 ? (

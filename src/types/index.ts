@@ -212,6 +212,9 @@ export interface QuizAttemptDoc {
   wrongQuestionIndices: number[];
   questionResults: QuizQuestionAttemptResult[];
   submittedAt: number;
+  // مؤشرات أمان ونزاهة الاختبار (عدد وسجل تنبيهات مغادرة النافذة/محاولات التصوير/مشاركة الشاشة).
+  securityViolationsCount?: number;
+  securityEvents?: string[];
 }
 
 export interface QuizSolutionViewDoc {

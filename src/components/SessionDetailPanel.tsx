@@ -257,7 +257,13 @@ const SessionDetailPanel = ({
       </div>
 
       {isQuizOpen && (
-        <QuizModal sessionId={session.id} studentId={studentId} onClose={() => setIsQuizOpen(false)} />
+        <QuizModal
+          sessionId={session.id}
+          studentId={studentId}
+          studentEmail={studentEmail}
+          studentPhone={studentPhone}
+          onClose={() => setIsQuizOpen(false)}
+        />
       )}
     </div>
   );

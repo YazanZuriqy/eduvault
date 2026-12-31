@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { collection, doc, getDoc, getDocs, limit, query, updateDoc, where } from "firebase/firestore";
 import { getFirebaseDb } from "@/utils/firebase";
 import { normalizeDriveImageUrl } from "@/utils/media";
 import { recordQuizAttempt, recordQuizSolutionOpen } from "@/utils/quizMonitor";
-import { IconBook, IconCheckCircle, IconEye } from "@/components/Icons";
+import { useContentSecurityShield } from "@/utils/contentSecurity";
+import { IconAlert, IconBook, IconCheckCircle, IconEye } from "@/components/Icons";
 import MathText from "@/components/MathText";
 import type { QuizDoc, QuizQuestionAttemptResult } from "@/types";
 
@@ -13,6 +14,8 @@ interface QuizModalProps {
   sessionId?: string;
   quizId?: string;
   studentId?: string;
+  studentEmail?: string;
+  studentPhone?: string;
   initialViewMode?: "take" | "solution";
   onClose: () => void;
 }
@@ -40,7 +43,16 @@ const shuffle = <T,>(items: T[]): T[] => {
   return array;
 };
 
-const QuizModal = ({ sessionId, quizId, studentId, initialViewMode = "take", onClose }: QuizModalProps) => {
+const QuizModal = ({
+  sessionId,
+  quizId,
+  studentId,
+  studentEmail,
+  studentPhone,
+  initialViewMode = "take",
+  onClose,
+}: QuizModalProps) => {
+  const modalRef = useRef<HTMLDivElement | null>(null);
   const [quiz, setQuiz] = useState<(QuizDoc & { id: string }) | null>(null);
   const [answers, setAnswers] = useState<string[]>([]);
   const [result, setResult] = useState<QuizResult | null>(null);
@@ -50,6 +62,15 @@ const QuizModal = ({ sessionId, quizId, studentId, initialViewMode = "take", onC
   const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const isActiveExam = Boolean(quiz && !result && initialViewMode !== "solution");
+  const shield = useContentSecurityShield({
+    enabled: isActiveExam,
+    mode: "exam",
+    allowIframeFocus: false,
+    blockCopy: true,
+    detectSplitScreen: true,
+  });
 
   useEffect(() => {
     let isCancelled = false;
@@ -201,7 +222,7 @@ const QuizModal = ({ sessionId, quizId, studentId, initialViewMode = "take", onC
         ...(question.explanation ? { explanation: question.explanation } : {}),
       }));
 
-      // توثيق المحاولة الكاملة في مراقب الاختبارات (quizAttempts) دون أي تأثير على جلسات الطالب.
+      // توثيق المحاولة الكاملة مع سجل أمان الاختبار في مراقب الاختبارات (quizAttempts) دون أي تأثير على جلسات الطالب.
       let attemptNumber: number | undefined;
       if (studentId) {
         try {
@@ -216,12 +237,32 @@ const QuizModal = ({ sessionId, quizId, studentId, initialViewMode = "take", onC
             passed,
             passThreshold: quiz.passThreshold ?? 100,
             questionResults,
+            securityViolationsCount: shield.violationCount,
+            securityEvents: shield.violationEvents,
           });
           attemptNumber = recorded.attemptNumber;
         } catch {
-          // عدم حجب عرض النتيجة للطالب في حال تأخر تحديث القواعد.
+          // بديل احتياطي يضمن عدم فقدان المحاولة لو كانت قواعد الحقول الإضافية قيد التحديث.
+          try {
+            const fallbackRecorded = await recordQuizAttempt({
+              studentId,
+              quizId: quiz.id,
+              quizTitle: quiz.title,
+              sessionId,
+              scorePercent,
+              earnedPoints,
+              totalPoints,
+              passed,
+              passThreshold: quiz.passThreshold ?? 100,
+              questionResults,
+            });
+            attemptNumber = fallbackRecorded.attemptNumber;
+          } catch {
+            // عدم حجب عرض النتيجة للطالب.
+          }
         }
       }
+      await shield.exitFullscreen();
 
       if (sessionId) {
         const now = Date.now();
@@ -275,6 +316,12 @@ const QuizModal = ({ sessionId, quizId, studentId, initialViewMode = "take", onC
     setResult(null);
     setShowModelSolution(false);
     setAnswers(quiz ? new Array(quiz.questions.length).fill("") : []);
+    shield.resetViolations();
+  };
+
+  const handleCloseModal = () => {
+    void shield.exitFullscreen();
+    onClose();
   };
 
   const answeredCount = answers.filter(Boolean).length;
@@ -282,9 +329,23 @@ const QuizModal = ({ sessionId, quizId, studentId, initialViewMode = "take", onC
   const progressWidth = totalQuestions > 0 ? Math.round((answeredCount / totalQuestions) * 100) : 0;
   const totalPoints = quiz?.questions.reduce((sum, q) => sum + (q.points ?? 1), 0) ?? 0;
 
+  const watermarkIdentity = [studentEmail, studentPhone].filter((v) => v && v !== "—").join(" · ") || studentId || "EduVault";
+
   return (
-    <div className="quiz-modal-backdrop" role="dialog" aria-modal="true" aria-label="نافذة الاختبار">
-      <div className="quiz-modal">
+    <div
+      className={isActiveExam ? "quiz-modal-backdrop no-print-protected" : "quiz-modal-backdrop"}
+      role="dialog"
+      aria-modal="true"
+      aria-label="نافذة الاختبار"
+    >
+      <div
+        ref={modalRef}
+        className={isActiveExam ? "quiz-modal quiz-modal--secured" : "quiz-modal"}
+        onContextMenu={isActiveExam ? (event) => event.preventDefault() : undefined}
+        onCopy={isActiveExam ? (event) => event.preventDefault() : undefined}
+        onCut={isActiveExam ? (event) => event.preventDefault() : undefined}
+        onDragStart={isActiveExam ? (event) => event.preventDefault() : undefined}
+      >
         <header className="quiz-modal-header">
           <div>
             <h2>{quiz?.title || "اختبار الجلسة"}</h2>
@@ -296,7 +357,7 @@ const QuizModal = ({ sessionId, quizId, studentId, initialViewMode = "take", onC
               </div>
             )}
           </div>
-          <button type="button" className="btn-secondary btn-sm" onClick={onClose}>
+          <button type="button" className="btn-secondary btn-sm" onClick={handleCloseModal}>
             إغلاق
           </button>
         </header>
@@ -311,7 +372,40 @@ const QuizModal = ({ sessionId, quizId, studentId, initialViewMode = "take", onC
         {isLoading && <p className="empty-state">جارٍ تحميل الاختبار...</p>}
 
         {quiz && !result && initialViewMode !== "solution" && (
-          <>
+          <div className="exam-protected-wrap">
+            <div className="exam-security-bar" role="status">
+              <div className="exam-security-info">
+                <IconEye size={14} />
+                <span>
+                  درع الاختبار الآمن مفعّل: يُمنع التقاط لقطات الشاشة، النسخ، تقسيم الشاشة، أو مشاركة النافذة مع أدوات خارجية، وتُوثّق أي مخالفة في تقرير المعلّم.
+                </span>
+              </div>
+              <div className="exam-security-actions">
+                {shield.violationCount > 0 && (
+                  <span className="status-pill security-badge-warn">
+                    <IconAlert size={12} />
+                    <span>تنبيهات الأمان: {shield.violationCount}</span>
+                  </span>
+                )}
+                <button
+                  type="button"
+                  className={shield.isFullscreen ? "status-pill security-badge-ok" : "btn-secondary btn-sm"}
+                  onClick={() => void shield.enterFullscreen(modalRef.current)}
+                >
+                  {shield.isFullscreen ? "وضع ملء الشاشة الآمن مفعّل" : "تفعيل ملء الشاشة الآمن"}
+                </button>
+              </div>
+            </div>
+
+            <div className="exam-watermark-overlay" aria-hidden="true">
+              {Array.from({ length: 8 }).map((_, idx) => (
+                <span key={idx} className="exam-watermark-tile" dir="ltr">
+                  {watermarkIdentity}
+                </span>
+              ))}
+            </div>
+
+            <div className={shield.isShielded ? "exam-protected-body exam-protected-body--blurred" : "exam-protected-body"}>
             <div className="quiz-progress-bar-wrap">
               <div className="quiz-progress-label">
                 <span>تقدّمك في الإجابة</span>
@@ -392,7 +486,31 @@ const QuizModal = ({ sessionId, quizId, studentId, initialViewMode = "take", onC
                 {isSubmitting ? "جارٍ التصحيح..." : "تسليم الإجابات وعرض النتيجة"}
               </button>
             </form>
-          </>
+            </div>
+
+            {shield.isShielded && (
+              <div className="privacy-curtain privacy-curtain--exam" role="alert" aria-live="assertive">
+                <div className="privacy-curtain-card">
+                  <IconAlert size={28} />
+                  <strong>تم إخفاء أسئلة الاختبار لحماية النزاهة</strong>
+                  <p>{shield.shieldReason || "تم رصد مغادرة نافذة الاختبار أو محاولة التقاط/مشاركة الشاشة."}</p>
+                  <p className="privacy-curtain-sub">
+                    تم توثيق هذا الحدث تلقائياً في سجل محاولتك ({shield.violationCount} تنبيه).
+                  </p>
+                  <button
+                    type="button"
+                    className="primary-button btn-sm"
+                    onClick={() => {
+                      shield.dismissShield();
+                      void shield.enterFullscreen(modalRef.current);
+                    }}
+                  >
+                    العودة لاستكمال الاختبار
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
         )}
 
         {quiz && (result || initialViewMode === "solution") && (
@@ -601,7 +719,7 @@ const QuizModal = ({ sessionId, quizId, studentId, initialViewMode = "take", onC
                   إجراء محاولة جديدة
                 </button>
               )}
-              <button type="button" className="btn-secondary" onClick={onClose}>
+              <button type="button" className="btn-secondary" onClick={handleCloseModal}>
                 إغلاق
               </button>
             </div>

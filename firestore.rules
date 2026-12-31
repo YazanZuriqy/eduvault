@@ -45,6 +45,8 @@ rules_version = '2';
 //   - wrongQuestionIndices: list (required, max 200 items)
 //   - questionResults: list (required, max 200 items)
 //   - submittedAt: number (required, 0..9999999999999)
+//   - securityViolationsCount: int (optional, 0..500)
+//   - securityEvents: list (optional, max 50 items)
 //   - Strictly immutable after creation (append-only; delete restricted to teachers)
 //
 // Collection: quizSolutionViews/{viewId}
@@ -174,7 +176,8 @@ service cloud.firestore {
       return data.keys().hasOnly([
           'studentId', 'quizId', 'quizTitle', 'sessionId', 'attemptNumber',
           'scorePercent', 'earnedPoints', 'totalPoints', 'passed', 'passThreshold',
-          'wrongQuestionIndices', 'questionResults', 'submittedAt'
+          'wrongQuestionIndices', 'questionResults', 'submittedAt',
+          'securityViolationsCount', 'securityEvents'
         ]) &&
         data.keys().hasAll([
           'studentId', 'quizId', 'attemptNumber', 'scorePercent', 'earnedPoints',
@@ -203,7 +206,16 @@ service cloud.firestore {
         data.wrongQuestionIndices is list && data.wrongQuestionIndices.size() <= 200 &&
         data.questionResults is list && data.questionResults.size() <= 200 &&
         data.submittedAt is number &&
-        data.submittedAt >= 0 && data.submittedAt <= 9999999999999;
+        data.submittedAt >= 0 && data.submittedAt <= 9999999999999 &&
+        (!('securityViolationsCount' in data) || (
+          data.securityViolationsCount is int &&
+          data.securityViolationsCount >= 0 &&
+          data.securityViolationsCount <= 500
+        )) &&
+        (!('securityEvents' in data) || (
+          data.securityEvents is list &&
+          data.securityEvents.size() <= 50
+        ));
     }
     // التحقق من بنية سجل فتح الحل النموذجي للاختبار (quizSolutionViews — يُستدعى في الإنشاء والتعديل معًا).
     function isValidQuizSolutionView(data) {

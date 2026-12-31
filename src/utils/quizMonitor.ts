@@ -13,6 +13,8 @@ export interface RecordQuizAttemptInput {
   passed: boolean;
   passThreshold?: number;
   questionResults: QuizQuestionAttemptResult[];
+  securityViolationsCount?: number;
+  securityEvents?: string[];
 }
 
 // يوثّق محاولة الطالب بشكل دائم وغير قابل للتعديل في مجموعة quizAttempts مع حساب رقم المحاولة تلقائيًا.
@@ -62,6 +64,12 @@ export const recordQuizAttempt = async (input: RecordQuizAttemptInput): Promise<
     wrongQuestionIndices,
     questionResults: sanitizedResults,
     submittedAt: Date.now(),
+    ...(typeof input.securityViolationsCount === "number"
+      ? { securityViolationsCount: Math.max(0, Math.min(500, Math.round(input.securityViolationsCount))) }
+      : {}),
+    ...(Array.isArray(input.securityEvents) && input.securityEvents.length > 0
+      ? { securityEvents: input.securityEvents.slice(0, 50).map((e) => String(e).slice(0, 160)) }
+      : {}),
   };
 
   const ref = await addDoc(collection(db, "quizAttempts"), payload);

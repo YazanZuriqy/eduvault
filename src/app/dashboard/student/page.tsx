@@ -993,6 +993,8 @@ const StudentDashboardPage = () => {
           quizId={activeQuizModal.quizId}
           sessionId={activeQuizModal.sessionId}
           studentId={userDoc.uid}
+          studentEmail={userDoc.email}
+          studentPhone={userDoc.phone ?? "—"}
           initialViewMode={activeQuizModal.initialViewMode ?? "take"}
           onClose={() => setActiveQuizModal(null)}
         />
